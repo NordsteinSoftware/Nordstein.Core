@@ -165,7 +165,8 @@ renamed at extraction precisely so the two never collide in a consumer's usings.
 set. OpenAI, Scaleway, Ollama, vLLM, TEI and llama.cpp serve it. The request carries no
 `encoding_format`: arrays of floats are the format's default, and some endpoints do not take the
 parameter. An endpoint that answers anything else by default is refused as a reply of the wrong
-shape.
+shape. The body is sent with its `Content-Length`, never chunked: not every endpoint or gateway
+takes a chunked request.
 
 - **Obtaining a client.** The module registers the delegate
   `OpenAiCompatibleEmbeddingClientFactory`; the host calls it once with an

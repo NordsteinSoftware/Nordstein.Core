@@ -16,7 +16,8 @@ namespace Nordstein.Core.AI.OpenAiCompatible.Internal;
 /// </summary>
 /// <remarks>
 /// The request carries nothing an endpoint may refuse: no <c>encoding_format</c>, because arrays
-/// of floats are the wire format's default and some endpoints do not take the parameter.
+/// of floats are the wire format's default and some endpoints do not take the parameter; and a
+/// body with its <c>Content-Length</c>, never chunked.
 /// Transport failures, time-outs and error statuses are <see cref="InferenceUnavailableException"/>;
 /// a request the endpoint rejects as such and a reply of the wrong shape are
 /// <see cref="InferenceContractException"/>. Messages carry the endpoint's display form and the
@@ -74,8 +75,13 @@ internal sealed class OpenAiCompatibleEmbeddingClient : IEmbeddingClient
     private async Task<ReadOnlyMemory<float>[]> EmbedBatchAsync(string[] batch, CancellationToken cancellationToken)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, embeddingsUri);
-        request.Content = JsonContent.Create(
-            new EmbeddingRequest(options.Model, batch, options.SendDimension ? options.Dimension : null), options: Json);
+
+        // WHY bytes and not JsonContent: a streamed body has no length, so it goes out chunked,
+        // and not every endpoint or gateway takes a chunked request. A batch is small.
+        byte[] body = JsonSerializer.SerializeToUtf8Bytes(
+            new EmbeddingRequest(options.Model, batch, options.SendDimension ? options.Dimension : null), Json);
+        request.Content = new ByteArrayContent(body);
+        request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json") { CharSet = "utf-8" };
         if (!string.IsNullOrEmpty(options.ApiKey))
         {
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", options.ApiKey);

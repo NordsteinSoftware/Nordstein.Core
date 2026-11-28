@@ -1,5 +1,9 @@
+using System.Globalization;
 using System.Net;
+using System.Net.Sockets;
+using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Autofac;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
@@ -119,6 +123,27 @@ public sealed class OpenAiCompatibleEmbeddingClientTests : BaseTest<Module>
     }
 
     [TestMethod]
+    public async Task Embed_OverARealConnection_SendsTheBodyWithItsLength()
+    {
+        // WHY a socket: a recording handler buffers the content, which computes the length either
+        // way; only the bytes on the wire show whether the body went out chunked.
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        Task<string> received = AnswerOnceAsync(listener, """{"data":[{"index":0,"embedding":[1,0]}]}""", CancellationToken);
+        IEmbeddingClient client = GetServices().GetRequiredService<OpenAiCompatibleEmbeddingClientFactory>()(
+            Options with { BaseUrl = new Uri($"http://127.0.0.1:{port}/v1") });
+
+        IReadOnlyList<ReadOnlyMemory<float>> vectors = await client.EmbedAsync(["only"], CancellationToken);
+
+        string head = await received;
+        vectors.Should().ContainSingle().Which.ToArray().Should().Equal(1f, 0f);
+        head.Should().StartWith("POST /v1/embeddings HTTP/1.1");
+        head.Should().ContainEquivalentOf("Content-Length: ").And.NotContainEquivalentOf("Transfer-Encoding");
+        head.Should().ContainEquivalentOf("Content-Type: application/json");
+    }
+
+    [TestMethod]
     public async Task Embed_NoInputs_ReturnsEmptyWithoutACall()
     {
         using var handler = new ScriptedHttpMessageHandler();
@@ -170,7 +195,7 @@ public sealed class OpenAiCompatibleEmbeddingClientTests : BaseTest<Module>
         Func<Task> act = () => client.EmbedAsync(["input-text"], CancellationToken);
 
         string message = (await act.Should().ThrowAsync<InferenceUnavailableException>()).Which.Message;
-        message.Should().Contain("https://api.example.com/v1/embeddings").And.Contain(((int)status).ToString(System.Globalization.CultureInfo.InvariantCulture));
+        message.Should().Contain("https://api.example.com/v1/embeddings").And.Contain(((int)status).ToString(CultureInfo.InvariantCulture));
         message.Should().NotContain(Key).And.NotContain("input-text").And.NotContain("reply-detail");
     }
 
@@ -274,6 +299,47 @@ public sealed class OpenAiCompatibleEmbeddingClientTests : BaseTest<Module>
         direct.AllowAutoRedirect.Should().BeFalse();
         second.Should().BeSameAs(first);
         services.GetRequiredService<OpenAiCompatibleEmbeddingClientFactory>()(Options).Should().NotBeNull();
+    }
+
+    // Accepts one connection, reads one request and answers it; returns the request's head.
+    private static async Task<string> AnswerOnceAsync(TcpListener listener, string reply, CancellationToken cancellationToken)
+    {
+        using TcpClient connection = await listener.AcceptTcpClientAsync(cancellationToken);
+        await using NetworkStream stream = connection.GetStream();
+        var received = new List<byte>();
+        byte[] buffer = new byte[4096];
+        string text = string.Empty;
+        int headEnd = -1;
+        while (headEnd < 0 || !BodyIsComplete(text, headEnd))
+        {
+            int read = await stream.ReadAsync(buffer, cancellationToken);
+            if (read == 0)
+            {
+                break;
+            }
+
+            received.AddRange(buffer.AsSpan(0, read));
+            text = Encoding.Latin1.GetString([.. received]);
+            headEnd = text.IndexOf("\r\n\r\n", StringComparison.Ordinal);
+        }
+
+        byte[] body = Encoding.UTF8.GetBytes(reply);
+        string responseHead = $"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {body.Length}\r\nConnection: close\r\n\r\n";
+        await stream.WriteAsync(Encoding.ASCII.GetBytes(responseHead), cancellationToken);
+        await stream.WriteAsync(body, cancellationToken);
+        return headEnd < 0 ? text : text[..headEnd];
+    }
+
+    // A body with a declared length is complete when that many bytes followed the head; a chunked
+    // one when its last chunk arrived.
+    private static bool BodyIsComplete(string text, int headEnd)
+    {
+        string head = text[..headEnd];
+        string body = text[(headEnd + 4)..];
+        Match length = Regex.Match(head, @"^Content-Length: (\d+)\r?$", RegexOptions.IgnoreCase | RegexOptions.Multiline, TimeSpan.FromSeconds(1));
+        return length.Success
+            ? body.Length >= int.Parse(length.Groups[1].Value, CultureInfo.InvariantCulture)
+            : body.EndsWith("0\r\n\r\n", StringComparison.Ordinal);
     }
 
     protected override void ConfigureContainer(ContainerBuilder builder)
