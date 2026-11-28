@@ -10,11 +10,13 @@ using Nordstein.Core.Common.Net;
 namespace Nordstein.Core.AI.OpenAiCompatible.Internal;
 
 /// <summary>
-/// <c>POST {BaseUrl}/embeddings</c> with <c>{model, input[], encoding_format:"float"}</c>, plus
-/// <c>dimensions</c> when the options ask for it. Batches are sent one after the other: bounding
-/// concurrency is the endpoint's job.
+/// <c>POST {BaseUrl}/embeddings</c> with <c>{model, input[]}</c>, plus <c>dimensions</c> when the
+/// options ask for it. Batches are sent one after the other: bounding concurrency is the
+/// endpoint's job.
 /// </summary>
 /// <remarks>
+/// The request carries nothing an endpoint may refuse: no <c>encoding_format</c>, because arrays
+/// of floats are the wire format's default and some endpoints do not take the parameter.
 /// Transport failures, time-outs and error statuses are <see cref="InferenceUnavailableException"/>;
 /// a request the endpoint rejects as such and a reply of the wrong shape are
 /// <see cref="InferenceContractException"/>. Messages carry the endpoint's display form and the
@@ -73,7 +75,7 @@ internal sealed class OpenAiCompatibleEmbeddingClient : IEmbeddingClient
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, embeddingsUri);
         request.Content = JsonContent.Create(
-            new EmbeddingRequest(options.Model, batch, "float", options.SendDimension ? options.Dimension : null), options: Json);
+            new EmbeddingRequest(options.Model, batch, options.SendDimension ? options.Dimension : null), options: Json);
         if (!string.IsNullOrEmpty(options.ApiKey))
         {
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", options.ApiKey);
@@ -142,29 +144,62 @@ internal sealed class OpenAiCompatibleEmbeddingClient : IEmbeddingClient
                     $"The embedding endpoint {endpoint} answered an embedding whose index is missing, out of range or repeated.");
             }
 
-            if (item.Embedding is null || item.Embedding.Length != options.Dimension)
+            if (item.Embedding is null || !HasUsableLength(item.Embedding.Length))
             {
                 throw new InferenceContractException(
-                    $"The embedding endpoint {endpoint} answered embedding {item.Index} with {item.Embedding?.Length ?? 0} dimensions; the configured model has {options.Dimension}.");
+                    $"The embedding endpoint {endpoint} answered embedding {item.Index} with {item.Embedding?.Length ?? 0} dimensions; "
+                    + $"the configured model has {options.Dimension}{(options.TruncateToDimension ? " or more" : string.Empty)}.");
             }
 
+            // The whole reply is checked, also the part a truncation drops: a component that is
+            // not finite means the reply is broken, wherever it stands.
             if (item.Embedding.Any(value => !float.IsFinite(value)))
             {
                 throw new InferenceContractException(
                     $"The embedding endpoint {endpoint} answered embedding {item.Index} with a component that is not finite.");
             }
 
-            ordered[item.Index] = item.Embedding;
+            ordered[item.Index] = item.Embedding.Length == options.Dimension ? item.Embedding : Truncate(item.Embedding, item.Index);
             seen[item.Index] = true;
         }
 
         return ordered;
     }
 
+    private bool HasUsableLength(int length)
+        => length == options.Dimension || (options.TruncateToDimension && length > options.Dimension);
+
+    // The first Dimension components at unit length: what an endpoint that takes "dimensions"
+    // answers for a model whose prefixes are embeddings. Summed in double, so the squares of
+    // finite floats neither overflow nor vanish.
+    private float[] Truncate(float[] embedding, int index)
+    {
+        ReadOnlySpan<float> prefix = embedding.AsSpan(0, options.Dimension);
+        double squares = 0;
+        foreach (float value in prefix)
+        {
+            squares += (double)value * value;
+        }
+
+        if (squares <= 0)
+        {
+            throw new InferenceContractException(
+                $"The embedding endpoint {endpoint} answered embedding {index} whose first {options.Dimension} dimensions are all zero; it has no direction left when shortened.");
+        }
+
+        double length = Math.Sqrt(squares);
+        float[] shortened = new float[options.Dimension];
+        for (int i = 0; i < shortened.Length; i++)
+        {
+            shortened[i] = (float)(prefix[i] / length);
+        }
+
+        return shortened;
+    }
+
     private sealed record EmbeddingRequest(
         [property: JsonPropertyName("model")] string Model,
         [property: JsonPropertyName("input")] string[] Input,
-        [property: JsonPropertyName("encoding_format")] string EncodingFormat,
         [property: JsonPropertyName("dimensions"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Dimensions);
 
     private sealed record EmbeddingResponse([property: JsonPropertyName("data")] List<EmbeddingItem?>? Data);

@@ -41,7 +41,7 @@ public sealed class OpenAiCompatibleEmbeddingClientTests : BaseTest<Module>
         request.Headers["Authorization"].Should().Equal($"Bearer {Key}");
         using JsonDocument body = JsonDocument.Parse(request.ContentText);
         body.RootElement.GetProperty("model").GetString().Should().Be("example-embed-1");
-        body.RootElement.GetProperty("encoding_format").GetString().Should().Be("float");
+        body.RootElement.TryGetProperty("encoding_format", out _).Should().BeFalse();
         body.RootElement.GetProperty("input").EnumerateArray().Select(input => input.GetString()).Should().Equal("first", "second");
         body.RootElement.TryGetProperty("dimensions", out _).Should().BeFalse();
         client.ModelId.Should().Be("example-embed-1");
@@ -60,6 +60,62 @@ public sealed class OpenAiCompatibleEmbeddingClientTests : BaseTest<Module>
         request.Headers.Should().NotContainKey("Authorization");
         using JsonDocument body = JsonDocument.Parse(request.ContentText);
         body.RootElement.GetProperty("dimensions").GetInt32().Should().Be(2);
+    }
+
+    [TestMethod]
+    public async Task Embed_TruncateToDimensionAndALongerReply_KeepsThePrefixAtUnitLength()
+    {
+        using var handler = new ScriptedHttpMessageHandler()
+            .Respond(HttpStatusCode.OK, """{"data":[{"index":0,"embedding":[3,4,12]},{"index":1,"embedding":[0,-2,5,7]}]}""");
+        IEmbeddingClient client = Client(handler, Options with { TruncateToDimension = true });
+
+        IReadOnlyList<ReadOnlyMemory<float>> vectors = await client.EmbedAsync(["first", "second"], CancellationToken);
+
+        vectors.Should().HaveCount(2);
+        vectors[0].ToArray().Should().Equal(0.6f, 0.8f);
+        vectors[1].ToArray().Should().Equal(0f, -1f);
+        client.Dimension.Should().Be(2);
+        using JsonDocument body = JsonDocument.Parse(handler.Requests.Should().ContainSingle().Which.ContentText);
+        body.RootElement.TryGetProperty("dimensions", out _).Should().BeFalse();
+    }
+
+    [TestMethod]
+    public async Task Embed_TruncateToDimensionAndAReplyOfTheDimension_ReturnsItAsSent()
+    {
+        using var handler = new ScriptedHttpMessageHandler().Respond(HttpStatusCode.OK, """{"data":[{"index":0,"embedding":[3,4]}]}""");
+        IEmbeddingClient client = Client(handler, Options with { TruncateToDimension = true });
+
+        IReadOnlyList<ReadOnlyMemory<float>> vectors = await client.EmbedAsync(["only"], CancellationToken);
+
+        vectors.Should().ContainSingle().Which.ToArray().Should().Equal(3f, 4f);
+    }
+
+    [TestMethod]
+    public async Task Embed_TruncateToDimensionAndComponentsNearTheFloatLimits_StaysFiniteAtUnitLength()
+    {
+        using var handler = new ScriptedHttpMessageHandler()
+            .Respond(HttpStatusCode.OK, """{"data":[{"index":0,"embedding":[3e38,3e38,1]},{"index":1,"embedding":[1e-45,0,1]}]}""");
+        IEmbeddingClient client = Client(handler, Options with { TruncateToDimension = true });
+
+        IReadOnlyList<ReadOnlyMemory<float>> vectors = await client.EmbedAsync(["large", "small"], CancellationToken);
+
+        float half = (float)Math.Sqrt(0.5);
+        vectors[0].ToArray().Should().Equal(half, half);
+        vectors[1].ToArray().Should().Equal(1f, 0f);
+    }
+
+    [TestMethod]
+    [DataRow("""{"data":[{"index":0,"embedding":[1]}]}""", "1 dimensions", DisplayName = "shorter than the dimension")]
+    [DataRow("""{"data":[{"index":0,"embedding":[0,0,1]}]}""", "all zero", DisplayName = "a prefix without direction")]
+    [DataRow("""{"data":[{"index":0,"embedding":[1,0,1e39]}]}""", "not finite", DisplayName = "an infinite component behind the prefix")]
+    public async Task Embed_TruncateToDimensionAndAnUnusableReply_IsContractFailure(string reply, string expected)
+    {
+        using var handler = new ScriptedHttpMessageHandler().Respond(HttpStatusCode.OK, reply);
+        IEmbeddingClient client = Client(handler, Options with { TruncateToDimension = true });
+
+        Func<Task> act = () => client.EmbedAsync(["only"], CancellationToken);
+
+        (await act.Should().ThrowAsync<InferenceContractException>()).Which.Message.Should().Contain(expected);
     }
 
     [TestMethod]

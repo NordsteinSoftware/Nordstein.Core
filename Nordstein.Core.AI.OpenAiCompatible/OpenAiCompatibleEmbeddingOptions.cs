@@ -36,7 +36,8 @@ public sealed record OpenAiCompatibleEmbeddingOptions
     public required string Model { get; init; }
 
     /// <summary>
-    /// The number of floats in every vector the model returns; a reply of another length is refused.
+    /// The number of floats in every vector the client returns. A reply of another length is
+    /// refused, except a longer one while <see cref="TruncateToDimension"/> is set.
     /// </summary>
     public required int Dimension { get; init; }
 
@@ -45,6 +46,16 @@ public sealed record OpenAiCompatibleEmbeddingOptions
     /// request. False for a model with one fixed dimension: some endpoints refuse the parameter.
     /// </summary>
     public bool SendDimension { get; init; }
+
+    /// <summary>
+    /// Whether a vector longer than <see cref="Dimension"/> is cut to its first
+    /// <see cref="Dimension"/> components and scaled to unit length. Set it only for a model
+    /// trained so that a prefix of its vector is itself an embedding (Matryoshka representation
+    /// learning), and when the endpoint cannot shorten the vector itself: for any other model the
+    /// prefix carries no meaning. False refuses a longer vector. A shorter vector is refused either
+    /// way, and so is one whose first <see cref="Dimension"/> components are all zero.
+    /// </summary>
+    public bool TruncateToDimension { get; init; }
 
     /// <summary>
     /// How many inputs one request carries, 1 to <see cref="MaxBatchSize"/>. The default is 32.
@@ -109,7 +120,8 @@ public sealed record OpenAiCompatibleEmbeddingOptions
     /// </summary>
     public override string ToString()
         => $"{nameof(OpenAiCompatibleEmbeddingOptions)} {{ {nameof(Model)} = {Model}, {nameof(Dimension)} = {Dimension}, "
-            + $"{nameof(SendDimension)} = {SendDimension}, {nameof(BatchSize)} = {BatchSize}, {nameof(Timeout)} = {Timeout}, "
+            + $"{nameof(SendDimension)} = {SendDimension}, {nameof(TruncateToDimension)} = {TruncateToDimension}, "
+            + $"{nameof(BatchSize)} = {BatchSize}, {nameof(Timeout)} = {Timeout}, "
             + $"{nameof(ApiKey)} = {(string.IsNullOrEmpty(ApiKey) ? "none" : "set")} }}";
 
     private static bool IsLoopback(Uri url)

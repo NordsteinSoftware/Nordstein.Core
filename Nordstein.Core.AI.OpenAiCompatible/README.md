@@ -17,6 +17,8 @@ builder.Register(context => context.Resolve<OpenAiCompatibleEmbeddingClientFacto
 ```
 
 - Requests reach only the configured host: no proxy, no redirect.
+- A model whose vector prefixes are embeddings can be shortened by the endpoint (`SendDimension`)
+  or in the client (`TruncateToDimension`), for an endpoint that does not take `dimensions`.
 - An outage is `InferenceUnavailableException`; a rejected request or a reply of the wrong shape
   is `InferenceContractException`. No message carries the key, the inputs or the reply.
 

@@ -161,8 +161,11 @@ renamed at extraction precisely so the two never collide in a consumer's usings.
 `Nordstein.Core.AI.OpenAiCompatible` is an opt-in package
 ([ADR 0007](adr/0007-opt-in-provider-packages-and-vector-search.md)) with one
 `IEmbeddingClient` for endpoints that speak the OpenAI embeddings wire format:
-`POST {BaseUrl}/embeddings` with `{model, input[], encoding_format: "float"}`, plus `dimensions`
-when `SendDimension` is set. OpenAI, Scaleway, Ollama, vLLM, TEI and llama.cpp serve it.
+`POST {BaseUrl}/embeddings` with `{model, input[]}`, plus `dimensions` when `SendDimension` is
+set. OpenAI, Scaleway, Ollama, vLLM, TEI and llama.cpp serve it. The request carries no
+`encoding_format`: arrays of floats are the format's default, and some endpoints do not take the
+parameter. An endpoint that answers anything else by default is refused as a reply of the wrong
+shape.
 
 - **Obtaining a client.** The module registers the delegate
   `OpenAiCompatibleEmbeddingClientFactory`; the host calls it once with an
@@ -178,6 +181,14 @@ when `SendDimension` is set. OpenAI, Scaleway, Ollama, vLLM, TEI and llama.cpp s
   shape (count, index, dimension, a non-finite component, not JSON) are
   `InferenceContractException` (the same input fails again). Messages name the endpoint without
   user information and the status, never the key, the inputs or the reply.
+- **A shorter vector.** Two ways, for a model trained so that a prefix of its vector is itself an
+  embedding (Matryoshka representation learning). `SendDimension` asks the endpoint for
+  `Dimension` components. `TruncateToDimension` does it in the client, for an endpoint that does
+  not take `dimensions`: a longer vector is cut to its first `Dimension` components and scaled to
+  unit length, which is what such an endpoint answers itself. A vector of exactly `Dimension`
+  components is returned as sent. A shorter one, and one whose kept components are all zero, is
+  an `InferenceContractException`. Never set `TruncateToDimension` for another kind of model: the
+  prefix of its vector means nothing. Both may be set: the client then accepts either answer.
 - **Time-out.** One deadline per request, body included, on the container's `TimeProvider`.
 - Inputs are sent in batches of `BatchSize`, one after the other.
 

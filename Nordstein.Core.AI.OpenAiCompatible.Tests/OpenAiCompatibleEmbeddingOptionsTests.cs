@@ -21,6 +21,7 @@ public sealed class OpenAiCompatibleEmbeddingOptionsTests
         Valid.BatchSize.Should().Be(32);
         Valid.Timeout.Should().Be(TimeSpan.FromSeconds(60));
         Valid.SendDimension.Should().BeFalse();
+        Valid.TruncateToDimension.Should().BeFalse();
     }
 
     [TestMethod]
@@ -83,5 +84,6 @@ public sealed class OpenAiCompatibleEmbeddingOptionsTests
     {
         Valid.ToString().Should().Contain("example-embed-1").And.Contain("ApiKey = set").And.NotContain("secret-key-value");
         (Valid with { ApiKey = null }).ToString().Should().Contain("ApiKey = none");
+        (Valid with { TruncateToDimension = true }).ToString().Should().Contain("TruncateToDimension = True");
     }
 }
