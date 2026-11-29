@@ -14,8 +14,9 @@ internal sealed class WorkflowGraphReader : IWorkflowGraphReader
     // No duration the format accepts is longer; a longer text is refused before the pattern runs.
     private const int MaxDurationLength = 64;
 
-    private const string Attempts = "a whole number from 2 to 2147483647";
-    private const string Duration = "an ISO 8601 duration of days, hours, minutes and seconds such as PT5S or P1DT12H, at most 10675199 days";
+    // The bounds are RetryPolicy.MaxAttempts and RetryPolicy.MaxBackoff (ADR 0006); a const cannot format them.
+    private const string Attempts = "a whole number from 2 to 10";
+    private const string Duration = "an ISO 8601 duration of days, hours, minutes and seconds such as PT5S or PT30M, at most PT1H";
 
     private readonly Regex duration = new(
         "^P(?:(?<days>[0-9]+)D)?(?:T(?=[0-9])(?:(?<hours>[0-9]+)H)?(?:(?<minutes>[0-9]+)M)?(?:(?<seconds>[0-9]+)(?:\\.(?<fraction>[0-9]{1,7}))?S)?)?$",
@@ -308,7 +309,7 @@ internal sealed class WorkflowGraphReader : IWorkflowGraphReader
         {
             errors.Add(new WorkflowGraphFormatError(at, $"{at} is {Kind(count)}, not {Attempts}."));
         }
-        else if (!count.TryGetInt32(out int tries) || tries < 2)
+        else if (!count.TryGetInt32(out int tries) || tries < 2 || tries > RetryPolicy.MaxAttempts)
         {
             errors.Add(new WorkflowGraphFormatError(at, $"{at} is {Attempts}."));
         }
@@ -340,7 +341,7 @@ internal sealed class WorkflowGraphReader : IWorkflowGraphReader
             return null;
         }
 
-        if (ToDuration(text) is { } parsed)
+        if (ToDuration(text) is { } parsed && parsed <= RetryPolicy.MaxBackoff)
         {
             return parsed;
         }

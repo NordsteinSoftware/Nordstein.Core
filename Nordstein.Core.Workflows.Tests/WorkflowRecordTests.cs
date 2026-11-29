@@ -44,6 +44,27 @@ public sealed class WorkflowRecordTests
     }
 
     [TestMethod]
+    public void RetryPolicy_AtTheCaps_IsCreated()
+    {
+        var policy = new RetryPolicy(10, TimeSpan.FromHours(1));
+
+        RetryPolicy.MaxAttempts.Should().Be(10);
+        RetryPolicy.MaxBackoff.Should().Be(TimeSpan.FromHours(1));
+        policy.Attempts.Should().Be(RetryPolicy.MaxAttempts);
+        policy.Backoff.Should().Be(RetryPolicy.MaxBackoff);
+    }
+
+    [TestMethod]
+    public void RetryPolicy_AboveTheCaps_Throws()
+    {
+        Action attempts = () => _ = new RetryPolicy(11, TimeSpan.Zero);
+        Action backoff = () => _ = new RetryPolicy(2, TimeSpan.FromHours(1) + TimeSpan.FromTicks(1));
+
+        attempts.Should().Throw<ArgumentOutOfRangeException>().WithParameterName("attempts");
+        backoff.Should().Throw<ArgumentOutOfRangeException>().WithParameterName("backoff");
+    }
+
+    [TestMethod]
     public void WorkflowGraph_SameContent_Equal()
     {
         WorkflowGraph first = new([new NodeDefinition("t", "trigger", Json("{}"))], [new EdgeDefinition("t", "a")]);

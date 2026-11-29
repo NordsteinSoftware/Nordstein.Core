@@ -207,27 +207,33 @@ public sealed class WorkflowGraphReaderTests : BaseTest<Module>
     [DataRow("PT0S", 0, 0, 0, 0, 0)]
     [DataRow("PT1.5S", 0, 0, 0, 1, 500)]
     [DataRow("PT0.0000001S", 0, 0, 0, 0, 0)]
-    [DataRow("PT90M", 0, 0, 90, 0, 0)]
-    [DataRow("PT36H", 0, 36, 0, 0, 0)]
-    [DataRow("P2D", 2, 0, 0, 0, 0)]
-    [DataRow("P1DT2H3M4S", 1, 2, 3, 4, 0)]
-    [DataRow("P60D", 60, 0, 0, 0, 0)]
+    [DataRow("PT45M", 0, 0, 45, 0, 0)]
+    [DataRow("PT1H", 0, 1, 0, 0, 0)]
+    [DataRow("PT60M", 0, 1, 0, 0, 0)]
+    [DataRow("PT3600S", 0, 1, 0, 0, 0)]
+    [DataRow("P0DT1H", 0, 1, 0, 0, 0)]
+    [DataRow("P0DT0H2M3S", 0, 0, 2, 3, 0)]
+    [DataRow("PT0H59M59.9999999S", 0, 0, 59, 59, 999)]
     public void Read_Backoff_IsTheDuration(string backoff, int days, int hours, int minutes, int seconds, int milliseconds)
     {
         WorkflowGraph graph = Reader().Read($$$"""{"nodes":[{"id":"a","type":"t@1","retry":{"attempts":2,"backoff":"{{{backoff}}}"}}]}""");
 
-        TimeSpan expected = new TimeSpan(days, hours, minutes, seconds, milliseconds) + (backoff == "PT0.0000001S" ? TimeSpan.FromTicks(1) : TimeSpan.Zero);
+        TimeSpan extraTicks = backoff switch
+        {
+            "PT0.0000001S" => TimeSpan.FromTicks(1),
+            "PT0H59M59.9999999S" => TimeSpan.FromTicks(9999),
+            _ => TimeSpan.Zero,
+        };
+        TimeSpan expected = new TimeSpan(days, hours, minutes, seconds, milliseconds) + extraTicks;
         graph.Nodes[0].Retry.Should().Be(new RetryPolicy(2, expected));
     }
 
     [TestMethod]
-    public void Read_LargestBackoffATimeSpanHolds_IsRead()
+    public void Read_BackoffAtTheCap_IsTheLargestBackoff()
     {
-        string days = ((long)TimeSpan.MaxValue.TotalDays).ToString(CultureInfo.InvariantCulture);
+        WorkflowGraph graph = Reader().Read("""{"nodes":[{"id":"a","type":"t@1","retry":{"attempts":2,"backoff":"PT1H"}}]}""");
 
-        WorkflowGraph graph = Reader().Read($$$"""{"nodes":[{"id":"a","type":"t@1","retry":{"attempts":2,"backoff":"P{{{days}}}D"}}]}""");
-
-        graph.Nodes[0].Retry?.Backoff.Should().Be(TimeSpan.FromDays((long)TimeSpan.MaxValue.TotalDays));
+        graph.Nodes[0].Retry?.Backoff.Should().Be(RetryPolicy.MaxBackoff);
     }
 
     [TestMethod]
@@ -254,7 +260,17 @@ public sealed class WorkflowGraphReaderTests : BaseTest<Module>
     [DataRow("PT000000000000000000000000000000000000000000000000000000000000000005S")]
     [DataRow("PT922337203686S")]
     [DataRow("P10675199DT48H")]
-    public void Read_BackoffNotADurationOrBeyondATimeSpan_Refused(string backoff)
+    [DataRow("PT1H0.0000001S")]
+    [DataRow("PT3600.0000001S")]
+    [DataRow("PT61M")]
+    [DataRow("PT90M")]
+    [DataRow("PT2H")]
+    [DataRow("PT36H")]
+    [DataRow("P1D")]
+    [DataRow("P1DT2H3M4S")]
+    [DataRow("P60D")]
+    [DataRow("P10675199D")]
+    public void Read_BackoffNotADurationOrAboveTheCap_Refused(string backoff)
     {
         string text = JsonSerializer.Serialize(new { nodes = new[] { new { id = "a", type = "t@1", retry = new { attempts = 2, backoff } } } });
 
@@ -262,20 +278,22 @@ public sealed class WorkflowGraphReaderTests : BaseTest<Module>
 
         exception.Errors.Should().Equal(new WorkflowGraphFormatError(
             "$.nodes[0].retry.backoff",
-            "$.nodes[0].retry.backoff is an ISO 8601 duration of days, hours, minutes and seconds such as PT5S or P1DT12H, at most 10675199 days."));
+            "$.nodes[0].retry.backoff is an ISO 8601 duration of days, hours, minutes and seconds such as PT5S or PT30M, at most PT1H."));
     }
 
     [TestMethod]
-    [DataRow("""{"backoff":"PT5S"}""", "$.nodes[0].retry.attempts is missing; it is a whole number from 2 to 2147483647.")]
-    [DataRow("""{"attempts":"3"}""", "$.nodes[0].retry.attempts is a string, not a whole number from 2 to 2147483647.")]
-    [DataRow("""{"attempts":1}""", "$.nodes[0].retry.attempts is a whole number from 2 to 2147483647.")]
-    [DataRow("""{"attempts":-3}""", "$.nodes[0].retry.attempts is a whole number from 2 to 2147483647.")]
-    [DataRow("""{"attempts":3.0}""", "$.nodes[0].retry.attempts is a whole number from 2 to 2147483647.")]
-    [DataRow("""{"attempts":3e0}""", "$.nodes[0].retry.attempts is a whole number from 2 to 2147483647.")]
-    [DataRow("""{"attempts":2147483648}""", "$.nodes[0].retry.attempts is a whole number from 2 to 2147483647.")]
-    [DataRow("""{"attempts":1e400}""", "$.nodes[0].retry.attempts is a whole number from 2 to 2147483647.")]
-    [DataRow("""{"attempts":99999999999999999999999999999999999999999}""", "$.nodes[0].retry.attempts is a whole number from 2 to 2147483647.")]
-    [DataRow("""{"attempts":2,"backoff":5}""", "$.nodes[0].retry.backoff is a number, not an ISO 8601 duration of days, hours, minutes and seconds such as PT5S or P1DT12H, at most 10675199 days.")]
+    [DataRow("""{"backoff":"PT5S"}""", "$.nodes[0].retry.attempts is missing; it is a whole number from 2 to 10.")]
+    [DataRow("""{"attempts":"3"}""", "$.nodes[0].retry.attempts is a string, not a whole number from 2 to 10.")]
+    [DataRow("""{"attempts":1}""", "$.nodes[0].retry.attempts is a whole number from 2 to 10.")]
+    [DataRow("""{"attempts":-3}""", "$.nodes[0].retry.attempts is a whole number from 2 to 10.")]
+    [DataRow("""{"attempts":3.0}""", "$.nodes[0].retry.attempts is a whole number from 2 to 10.")]
+    [DataRow("""{"attempts":3e0}""", "$.nodes[0].retry.attempts is a whole number from 2 to 10.")]
+    [DataRow("""{"attempts":11}""", "$.nodes[0].retry.attempts is a whole number from 2 to 10.")]
+    [DataRow("""{"attempts":2147483647}""", "$.nodes[0].retry.attempts is a whole number from 2 to 10.")]
+    [DataRow("""{"attempts":2147483648}""", "$.nodes[0].retry.attempts is a whole number from 2 to 10.")]
+    [DataRow("""{"attempts":1e400}""", "$.nodes[0].retry.attempts is a whole number from 2 to 10.")]
+    [DataRow("""{"attempts":99999999999999999999999999999999999999999}""", "$.nodes[0].retry.attempts is a whole number from 2 to 10.")]
+    [DataRow("""{"attempts":2,"backoff":5}""", "$.nodes[0].retry.backoff is a number, not an ISO 8601 duration of days, hours, minutes and seconds such as PT5S or PT30M, at most PT1H.")]
     public void Read_MalformedRetry_RefusedAtTheRetry(string retry, string message)
     {
         WorkflowGraphFormatException exception = ReadInvalid($$"""{"nodes":[{"id":"a","type":"t@1","retry":{{retry}}}]}""");
@@ -284,9 +302,17 @@ public sealed class WorkflowGraphReaderTests : BaseTest<Module>
     }
 
     [TestMethod]
-    public void Read_LargestAttempts_IsRead()
+    public void Read_AttemptsAndBackoffAboveTheCaps_BothReportedWithoutAPolicy()
     {
-        Reader().Read("""{"nodes":[{"id":"a","type":"t@1","retry":{"attempts":2147483647}}]}""").Nodes[0].Retry?.Attempts.Should().Be(int.MaxValue);
+        WorkflowGraphFormatException exception = ReadInvalid("""{"nodes":[{"id":"a","type":"t@1","retry":{"attempts":11,"backoff":"PT2H"}}]}""");
+
+        exception.Errors.Select(error => error.Path).Should().Equal("$.nodes[0].retry.attempts", "$.nodes[0].retry.backoff");
+    }
+
+    [TestMethod]
+    public void Read_AttemptsAtTheCap_IsTheMostAttempts()
+    {
+        Reader().Read("""{"nodes":[{"id":"a","type":"t@1","retry":{"attempts":10}}]}""").Nodes[0].Retry?.Attempts.Should().Be(RetryPolicy.MaxAttempts);
     }
 
     [TestMethod]

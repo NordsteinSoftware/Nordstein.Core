@@ -6,21 +6,20 @@ using Nordstein.Core.Testing;
 namespace Nordstein.Core.Workflows.Tests;
 
 /// <summary>
-/// A retry's backoff longer than one timer can wait (<see cref="Task.Delay(TimeSpan, CancellationToken)"/> refuses more
-/// than about 49 days): it is still waited, never skipped.
+/// A retry's backoff at the cap (<see cref="RetryPolicy.MaxBackoff"/>) is waited on the run's token, never skipped.
 /// </summary>
 [TestClass]
 public sealed class RetryBackoffTests : BaseTest<Module>
 {
     [TestMethod]
-    public async Task Run_BackoffLongerThanOneTimer_WaitsInsteadOfRetryingAtOnce()
+    public async Task Run_BackoffAtTheCap_WaitsInsteadOfRetryingAtOnce()
     {
         using var cancellation = new CancellationTokenSource();
         int calls = 0;
         var failing = new TestNode("failing") { Execute = (_, _) => Task.FromResult<NodeResult>(new NodeResult.Failed($"try {++calls} failed")) };
         var journal = new CancellingJournal(cancellation);
         WorkflowGraph graph = new(
-            [new NodeDefinition("t", "trigger@1", Json("{}")), new NodeDefinition("a", "failing@1", Json("{}")) { Retry = new RetryPolicy(2, TimeSpan.FromDays(60)) }],
+            [new NodeDefinition("t", "trigger@1", Json("{}")), new NodeDefinition("a", "failing@1", Json("{}")) { Retry = new RetryPolicy(2, RetryPolicy.MaxBackoff) }],
             [new EdgeDefinition("t", "a")]);
         INodeType[] catalog = [new TestNode("trigger") { IsTrigger = true }, failing];
 

@@ -10,9 +10,11 @@ namespace Nordstein.Core.Workflows;
 /// <para>
 /// The format: <c>{ "nodes": [ { "id", "type", "config"?, "retry"?: { "attempts", "backoff"? } } ], "edges"?: [ { "from",
 /// "to", "branch"? } ] }</c>. <c>id</c>, <c>type</c>, <c>from</c>, <c>to</c> and <c>branch</c> are strings; <c>config</c> is any
-/// JSON value, <c>{}</c> when absent; <c>attempts</c> is a whole number from 2 to <see cref="int.MaxValue"/> written without
-/// a fraction or exponent; <c>backoff</c> is an ISO 8601 duration of days, hours, minutes and seconds
-/// (<c>PnDTnHnMnS</c>, such as <c>PT5S</c> or <c>P1DT12H</c>; seconds with up to seven decimals), zero when absent.
+/// JSON value, <c>{}</c> when absent; <c>attempts</c> is a whole number from 2 to <see cref="RetryPolicy.MaxAttempts"/> (10)
+/// written without a fraction or exponent; <c>backoff</c> is an ISO 8601 duration of days, hours, minutes and seconds
+/// (<c>PnDTnHnMnS</c>, such as <c>PT5S</c> or <c>PT30M</c>; seconds with up to seven decimals) of at most
+/// <see cref="RetryPolicy.MaxBackoff"/> (<c>PT1H</c>), zero when absent. A value above either cap is a format error at its
+/// path; the reader never constructs a <see cref="RetryPolicy"/> that would throw.
 /// An absent <c>edges</c> is no edges. A key is matched ordinally, so it is case-sensitive.
 /// </para>
 /// <para>

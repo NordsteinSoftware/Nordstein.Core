@@ -9,7 +9,7 @@ persistence and scheduling are the product's.
 
 | Type | Role |
 |---|---|
-| `WorkflowGraph`, `NodeDefinition`, `EdgeDefinition`, `RetryPolicy` | The definition: nodes (`id`, `type`, `config` as `JsonElement`, optional `Retry`: `Attempts` ≥ 2 and a `Backoff`) and edges (`from`, `to`, optional `branch`). Value equality, configs compared by JSON content. |
+| `WorkflowGraph`, `NodeDefinition`, `EdgeDefinition`, `RetryPolicy` | The definition: nodes (`id`, `type`, `config` as `JsonElement`, optional `Retry`: `Attempts` 2 to 10 and a `Backoff` up to one hour) and edges (`from`, `to`, optional `branch`). Value equality, configs compared by JSON content. |
 | `INodeType`, `ISuspendingNodeType`, `IIteratingNodeType`, `LoopBranches` | A node type of the product's catalogue: `Type` (the name), `Major`, `IsTrigger`, `HasSideEffects`, `ReadOnly` (default `false`; a read-only type has no side effects and never suspends, else the catalogue is refused), `Branches`, `InputSchema`, `GetOutputSchema(config)`, `ValidateConfig(config)`, `ExecuteAsync`; a suspending type adds `ResumeAsync`; an iterating type (branches `body` and `done`) adds `ItemsProperty`, `MaxItems(config)` and `Collect(context, results)`, and the kernel runs its loop. |
 | `NodeTypeReference`, `NodeTypeExtensions` | How a graph names a type: `name@major` (`condition@1`), parsed with `TryParse`/`Parse`; `Names(text, name)` and `NodeDefinition.HasName(name)` match a name at any major; `INodeType.Reference()` is a type's own reference. |
 | `NodeContext`, `NodeResult` | What a node executes with (resolved input, trigger input, `DryRun`) and how it ends: `Completed(output, branch?)`, `Suspended(bookmark)`, `Failed(reason)`. |
@@ -99,11 +99,14 @@ output exists), a path its output schema has (the fixed error output for a node 
   pin and runs no body; a pinned body node is pinned per iteration. A replay names the loop's collected step, never body
   steps.
 - **Retries.** A node with a `Retry` runs up to `Attempts` times: a try ending in `Failed` (an exception included) short of
-  the last is journaled through `StepRetryingAsync`, the `Backoff` is awaited on the run's token (one longer than a timer
-  holds, about 49 days, is awaited in parts, never skipped), and the node runs again
+  the last is journaled through `StepRetryingAsync`, the `Backoff` is awaited on the run's token, and the node runs again
   with the same input; the last try's result is the step's, so the error branch and the run failure apply after it. One
   step, one `StepStarted`. A cancellation during a try or a backoff never retries: `Cancelled`, then the exception. A pinned
-  node and a node trial execute once, whatever the policy.
+  node and a node trial execute once, whatever the policy. The kernel caps the policy (ADR 0006):
+  `RetryPolicy.MaxAttempts` (10) and `RetryPolicy.MaxBackoff` (one hour); the constructor throws
+  `ArgumentOutOfRangeException` above either. Retries do not count against `MaxSteps`, which counts journaled steps. A
+  product that must wait longer (a rate-limit window, a partner system that is down) suspends the run and resumes it
+  later: that wait survives a restart, a backoff does not.
 - **Error branch.** A node with an edge on `ReservedBranches.Error` does not fail the run on `NodeFailed`: the step is
   journaled through `StepRecoveredAsync` with the failure and the output `{ message, nodeType }`, the node completes on
   `error`, and only its error edges are taken. A budget, timeout or cancellation failure never takes it. A pin may name
@@ -160,11 +163,12 @@ public contract: what it accepts today it accepts in every later version.
 
 - **Keys.** `nodes` (required, an array), `edges` (optional, an array; absent is none). A node: `id` and `type` (required,
   strings), `config` (optional, any JSON value, `{}` when absent), `retry` (optional, an object). A retry: `attempts`
-  (required, a whole number from 2 to 2147483647 written without fraction or exponent, so `3.0` and `3e0` are refused) and
-  `backoff` (optional, zero when absent). An edge: `from` and `to` (required, strings), `branch` (optional, a string).
+  (required, a whole number from 2 to 10 written without fraction or exponent, so `3.0` and `3e0` are refused) and
+  `backoff` (optional, zero when absent, at most `PT1H`). An edge: `from` and `to` (required, strings), `branch` (optional, a string).
 - **Backoff.** An ISO 8601 duration `PnDTnHnMnS`: days, hours, minutes and seconds, each optional but at least one
   present, digits `0`-`9` only, seconds with up to seven decimals after a `.`. No sign, weeks, months or years (their
-  length is not fixed), no lowercase designators, no `,` decimal sign, at most `TimeSpan.MaxValue` (10675199 days).
+  length is not fixed), no lowercase designators, no `,` decimal sign, at most `PT1H` (`RetryPolicy.MaxBackoff`; `PT60M`
+  and `P0DT1H` are the same). A longer wait is a suspension (see "Retries").
 - **Case and order.** Keys match ordinally, so `Nodes` is not `nodes`. Key order does not matter; node and edge order is
   kept (it breaks the interpreter's ties).
 - **Unknown keys.** A key the format does not define is ignored at every level (the graph, a node, an edge, a retry). It

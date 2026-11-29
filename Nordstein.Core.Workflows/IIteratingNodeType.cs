@@ -29,7 +29,7 @@ public interface IIteratingNodeType : INodeType
 {
     /// <summary>
     /// The configuration property holding the array to iterate, as a rule a whole-string data reference such as
-    /// <c>{{steps.read.output.lineItems}}</c>.
+    /// <c>{{steps.read.output.items}}</c>.
     /// </summary>
     string ItemsProperty { get; }
 
