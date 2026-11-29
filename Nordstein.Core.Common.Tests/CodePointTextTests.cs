@@ -114,7 +114,9 @@ public sealed class CodePointTextTests
     [TestMethod]
     public void Constructor_Null_Throws()
     {
-        Action act = () => _ = new CodePointText(null!); // guard test
+#pragma warning disable CS8625 // WHY: the guard under test is reachable only with the null the annotations forbid.
+        Action act = () => _ = new CodePointText(null);
+#pragma warning restore CS8625
 
         act.Should().Throw<ArgumentNullException>().WithParameterName("text");
     }

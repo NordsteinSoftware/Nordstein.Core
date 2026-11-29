@@ -84,14 +84,15 @@ public sealed class StorageFoundationTests : BaseTest<Module>
     {
         IServiceProvider services = GetServices();
 
-        // guard test
+#pragma warning disable CS8625 // WHY: the guard under test is reachable only with the null the annotations forbid.
         Action act = () => _ = new TestThingRepository(
             services.GetRequiredService<IMapper<ITestThing, TestThingEntity>>(),
             services.GetRequiredService<Func<DbContext>>(),
             services.GetRequiredService<ITransaction>(),
             services.GetRequiredService<Nordstein.Core.Domain.Events.IEntityEventService>(),
             services.GetRequiredService<AmbientDbContext>(),
-            null!);
+            null);
+#pragma warning restore CS8625
 
         act.Should().Throw<ArgumentNullException>().WithParameterName("clock");
     }

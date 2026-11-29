@@ -140,7 +140,9 @@ public sealed class SpreadsheetNumberFormatTests
     public void SpreadsheetNumberFormat_NegativeIdOrNullCulture_Throws()
     {
         Action negative = () => Number.ToSpreadsheetText(-1, DeAt);
-        Action nullCulture = () => Number.ToSpreadsheetText(0, null!);
+#pragma warning disable CS8625 // WHY: the guard under test is reachable only with the null the annotations forbid.
+        Action nullCulture = () => Number.ToSpreadsheetText(0, null);
+#pragma warning restore CS8625
 
         negative.Should().Throw<ArgumentOutOfRangeException>().WithParameterName("builtInFormatId");
         nullCulture.Should().Throw<ArgumentNullException>().WithParameterName("culture");
@@ -168,7 +170,9 @@ public sealed class SpreadsheetNumberFormatTests
         CultureInfo enUs = CultureInfo.GetCultureInfo("en-US");
 
         enUs.ToSpreadsheetCulture().Should().BeSameAs(enUs);
-        ((Action)(() => ((CultureInfo)null!).ToSpreadsheetCulture())).Should().Throw<ArgumentNullException>();
+#pragma warning disable CS8600, CS8625 // WHY: the guard under test is reachable only with the null the annotations forbid.
+        ((Action)(() => ((CultureInfo)null).ToSpreadsheetCulture())).Should().Throw<ArgumentNullException>();
+#pragma warning restore CS8600, CS8625
     }
 
     [TestMethod]
@@ -206,7 +210,9 @@ public sealed class SpreadsheetNumberFormatTests
     [TestMethod]
     public void SpreadsheetNumberFormat_NullFormatCode_Throws()
     {
-        Action act = () => ((string)null!).TryParseSpreadsheetLocale(out _);
+#pragma warning disable CS8600, CS8625 // WHY: the guard under test is reachable only with the null the annotations forbid.
+        Action act = () => ((string)null).TryParseSpreadsheetLocale(out _);
+#pragma warning restore CS8600, CS8625
 
         act.Should().Throw<ArgumentNullException>();
     }

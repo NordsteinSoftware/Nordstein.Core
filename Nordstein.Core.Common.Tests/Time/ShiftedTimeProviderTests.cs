@@ -102,8 +102,9 @@ public sealed class ShiftedTimeProviderTests
     [TestMethod]
     public void Constructor_NullInner_Throws()
     {
-        // guard test
-        Action act = () => _ = new ShiftedTimeProvider(null!, Ahead);
+#pragma warning disable CS8625 // WHY: the guard under test is reachable only with the null the annotations forbid.
+        Action act = () => _ = new ShiftedTimeProvider(null, Ahead);
+#pragma warning restore CS8625
 
         act.Should().Throw<ArgumentNullException>().WithParameterName("inner");
     }
