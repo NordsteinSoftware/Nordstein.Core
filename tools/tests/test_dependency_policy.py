@@ -9,19 +9,17 @@ WORKFLOWS = REPO / ".github" / "workflows"
 USES = re.compile(r"^\s*(?:-\s+)?uses:\s*(\S+)(.*)$")
 PINNED = re.compile(r"^[\w.-]+/[\w./-]+@[0-9a-f]{40}$")
 VERSION_COMMENT = re.compile(r"^\s+# v\d+(?:\.\d+){0,2}\s*$")
-# Actions no pinned SHA was verified for yet; each stays on its tag until one is (docs/dependencies.md).
-ON_TAG = {"github/codeql-action/init@v4", "github/codeql-action/analyze@v4"}
 
 
 def unpinned(text):
-    """The `uses:` values of a workflow text that are neither a SHA with a version comment, a local action, nor listed."""
+    """The `uses:` values of a workflow text that are neither a SHA with a version comment nor a local action."""
     problems = []
     for line in text.splitlines():
         match = USES.match(line)
         if not match:
             continue
         action, rest = match.group(1).strip("'\""), match.group(2)
-        if action.startswith("./") or action in ON_TAG:
+        if action.startswith("./"):
             continue
         if not PINNED.match(action) or not VERSION_COMMENT.match(rest):
             problems.append(action + rest)
@@ -54,7 +52,7 @@ class PinTests(unittest.TestCase):
         """
 
         self.assertEqual(unpinned(text), ["actions/checkout@v7", "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
-                                          "actions/checkout@3d3c42e # v7.0.1"])
+                                          "actions/checkout@3d3c42e # v7.0.1", "github/codeql-action/init@v4"])
 
     def test_workflows_pinEveryActionByCommitSha(self):
         files = sorted(WORKFLOWS.glob("*.yml"))
