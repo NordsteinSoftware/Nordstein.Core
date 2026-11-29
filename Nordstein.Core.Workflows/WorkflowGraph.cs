@@ -168,20 +168,35 @@ public sealed record EdgeDefinition
 /// A node's retry policy (<see cref="NodeDefinition.Retry"/>): the interpreter runs the node up to
 /// <see cref="Attempts"/> times, waiting <see cref="Backoff"/> after each try that ends in <see cref="NodeResult.Failed"/>
 /// (an exception included); a cancellation never retries, and the last try's failure is the step's. One step is journaled,
-/// each failed try through <see cref="IStepJournal.StepRetryingAsync"/>.
+/// each failed try through <see cref="IStepJournal.StepRetryingAsync"/>. The kernel caps both numbers (<see cref="MaxAttempts"/>,
+/// <see cref="MaxBackoff"/>), so one step is held at most nine backoffs of one hour; retries do not count against
+/// <see cref="WorkflowExecution.MaxSteps"/>. A product that must wait longer suspends the run and resumes it later.
 /// </summary>
 public sealed record RetryPolicy
 {
     /// <summary>
+    /// The most tries a policy allows: 10.
+    /// </summary>
+    public const int MaxAttempts = 10;
+
+    /// <summary>
+    /// The longest backoff a policy allows: one hour.
+    /// </summary>
+    public static readonly TimeSpan MaxBackoff = TimeSpan.FromHours(1);
+
+    /// <summary>
     /// Creates a policy.
     /// </summary>
-    /// <param name="attempts">The most tries, at least 2.</param>
-    /// <param name="backoff">The wait between two tries, zero or more.</param>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="attempts"/> is less than 2, or <paramref name="backoff"/> is negative.</exception>
+    /// <param name="attempts">The most tries, from 2 to <see cref="MaxAttempts"/>.</param>
+    /// <param name="backoff">The wait between two tries, from zero to <see cref="MaxBackoff"/>.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="attempts"/> is less than 2 or more than <see cref="MaxAttempts"/>, or
+    /// <paramref name="backoff"/> is negative or longer than <see cref="MaxBackoff"/>.</exception>
     public RetryPolicy(int attempts, TimeSpan backoff)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(attempts, 2);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(attempts, MaxAttempts);
         ArgumentOutOfRangeException.ThrowIfLessThan(backoff, TimeSpan.Zero);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(backoff, MaxBackoff);
         Attempts = attempts;
         Backoff = backoff;
     }

@@ -5,9 +5,6 @@ namespace Nordstein.Core.Workflows.Internal;
 /// <inheritdoc />
 internal sealed class WorkflowInterpreter : IWorkflowInterpreter
 {
-    // The longest wait one Task.Delay accepts is uint.MaxValue - 1 milliseconds; a day less keeps clear of it.
-    private static readonly TimeSpan MaxTimerWait = TimeSpan.FromDays(48);
-
     private readonly IWorkflowValidator validator;
     private readonly ReferenceResolver resolver;
 
@@ -368,24 +365,10 @@ internal sealed class WorkflowInterpreter : IWorkflowInterpreter
             await run.Prepared.Execution.Journal.StepRetryingAsync(node.Id, attempt, new WorkflowFailure(WorkflowFailureKind.NodeFailed, failed.Reason), cancellationToken);
             await InvokeAsync(run, node.Id, async () =>
             {
-                await WaitAsync(retry.Backoff, cancellationToken);
+                await Task.Delay(retry.Backoff, cancellationToken);
                 return new NodeResult.Completed(context.Input);
             }, cancellationToken);
         }
-    }
-
-    // Task.Delay refuses a wait longer than one timer can hold (about 49 days) with an ArgumentOutOfRangeException, which
-    // InvokeAsync would turn into a skipped backoff; a RetryPolicy allows any non-negative backoff, so it is waited in parts.
-    private static async Task WaitAsync(TimeSpan backoff, CancellationToken cancellationToken)
-    {
-        TimeSpan remaining = backoff;
-        while (remaining > MaxTimerWait)
-        {
-            await Task.Delay(MaxTimerWait, cancellationToken);
-            remaining -= MaxTimerWait;
-        }
-
-        await Task.Delay(remaining, cancellationToken);
     }
 
     private static async Task<NodeResult> InvokeAsync(Run run, string nodeId, Func<Task<NodeResult>> invoke, CancellationToken cancellationToken)
