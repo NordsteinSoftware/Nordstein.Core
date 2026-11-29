@@ -124,6 +124,8 @@ class NullForgivingTests(unittest.TestCase):
 
         self.assertIn(SANCTIONED, {name for name, _ in flagged})
         self.assertEqual([], [(name, line) for name, line in flagged if not re.search(r"\b(?:null|default|Success)!", line)])
+        # Test code passes `null` to an argument guard under a scoped CS8625 pragma instead (docs/testing.md).
+        self.assertEqual([], [(name, line) for name, line in flagged if name != SANCTIONED])
 
 
 class ApplyEditTests(unittest.TestCase):

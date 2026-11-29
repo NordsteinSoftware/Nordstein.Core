@@ -181,9 +181,11 @@ public sealed class CsvReaderTests : BaseTest<Module>
     [TestMethod]
     public async Task CsvReader_NullArguments_Throw()
     {
-        Func<Task> detect = () => Reader.DetectAsync(null!, null, CancellationToken.None);
-        Func<Task> readNullStream = () => ReadAllAsync(null!, new CsvDialect(',', Encoding.UTF8));
-        Func<Task> readNullDialect = () => ReadAllAsync(new MemoryStream(), null!);
+#pragma warning disable CS8625 // WHY: the guards under test are reachable only with the null the annotations forbid.
+        Func<Task> detect = () => Reader.DetectAsync(null, null, CancellationToken.None);
+        Func<Task> readNullStream = () => ReadAllAsync(null, new CsvDialect(',', Encoding.UTF8));
+        Func<Task> readNullDialect = () => ReadAllAsync(new MemoryStream(), null);
+#pragma warning restore CS8625
 
         await detect.Should().ThrowAsync<ArgumentNullException>();
         await readNullStream.Should().ThrowAsync<ArgumentNullException>();

@@ -140,6 +140,11 @@ fixtures.
 - **NSubstitute 6 nullability (no `!` allowed):** `CallInfo.Arg<T>()` returns `T?` — guard with
   `ArgumentNullException.ThrowIfNull(arg)` before feeding it somewhere non-null. `Arg.Is<T>(x => …)`
   predicates are expression trees, so `x is not null` is illegal — use `x != null && …`.
+- **Passing `null` to an argument guard (no `null!`):** pass a plain `null` inside
+  `#pragma warning disable CS8625 // WHY: …` / `#pragma warning restore CS8625`, scoped to the
+  statements that build the guarded calls; a cast such as `((string)null)` also needs `CS8600`.
+  Assert outside the pragma. The guard tests in `tools/tests` fail on any `!` outside
+  `Validation.Success`.
 - Private **static** helper methods taking a `ContainerBuilder` (or building a value object) are
   fine — the rule is *no shared state*, not *no helper methods*.
 

@@ -505,16 +505,19 @@ public sealed class AgentLoopTests : BaseTest<Module>
         IAgentLoop loop = Loop(services);
         IModelClient client = Client(services, Answer("ok"));
 
-        await FluentActions.Awaiting(() => loop.RunAsync(null!, client, Tools(), Start(), Options(), CancellationToken))
-            .Should().ThrowAsync<ArgumentNullException>().WithParameterName("agent");
-        await FluentActions.Awaiting(() => loop.RunAsync(Agent(), null!, Tools(), Start(), Options(), CancellationToken))
-            .Should().ThrowAsync<ArgumentNullException>().WithParameterName("client");
-        await FluentActions.Awaiting(() => loop.RunAsync(Agent(), client, null!, Start(), Options(), CancellationToken))
-            .Should().ThrowAsync<ArgumentNullException>().WithParameterName("tools");
-        await FluentActions.Awaiting(() => loop.RunAsync(Agent(), client, Tools(), null!, Options(), CancellationToken))
-            .Should().ThrowAsync<ArgumentNullException>().WithParameterName("conversation");
-        await FluentActions.Awaiting(() => loop.RunAsync(Agent(), client, Tools(), Start(), null!, CancellationToken))
-            .Should().ThrowAsync<ArgumentNullException>().WithParameterName("options");
+#pragma warning disable CS8625 // WHY: the guards under test are reachable only with the null the annotations forbid.
+        Func<Task> agent = () => loop.RunAsync(null, client, Tools(), Start(), Options(), CancellationToken);
+        Func<Task> nullClient = () => loop.RunAsync(Agent(), null, Tools(), Start(), Options(), CancellationToken);
+        Func<Task> tools = () => loop.RunAsync(Agent(), client, null, Start(), Options(), CancellationToken);
+        Func<Task> conversation = () => loop.RunAsync(Agent(), client, Tools(), null, Options(), CancellationToken);
+        Func<Task> options = () => loop.RunAsync(Agent(), client, Tools(), Start(), null, CancellationToken);
+#pragma warning restore CS8625
+
+        await agent.Should().ThrowAsync<ArgumentNullException>().WithParameterName("agent");
+        await nullClient.Should().ThrowAsync<ArgumentNullException>().WithParameterName("client");
+        await tools.Should().ThrowAsync<ArgumentNullException>().WithParameterName("tools");
+        await conversation.Should().ThrowAsync<ArgumentNullException>().WithParameterName("conversation");
+        await options.Should().ThrowAsync<ArgumentNullException>().WithParameterName("options");
     }
 
     [TestMethod]

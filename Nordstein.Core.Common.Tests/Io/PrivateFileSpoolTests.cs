@@ -214,7 +214,9 @@ public sealed class PrivateFileSpoolTests : BaseTest<Module>
         using ITempDirectory temp = NewTempDirectory();
         string path = temp.Combine("item.spool");
 
-        Func<Task> nullSource = () => Spool.SpoolAsync(null!, path, 1, CancellationToken); // guard test
+#pragma warning disable CS8625 // WHY: the guard under test is reachable only with the null the annotations forbid.
+        Func<Task> nullSource = () => Spool.SpoolAsync(null, path, 1, CancellationToken);
+#pragma warning restore CS8625
         Func<Task> emptyPath = () => Spool.SpoolAsync(new MemoryStream(), "", 1, CancellationToken);
         Func<Task> negativeCap = () => Spool.SpoolAsync(new MemoryStream(), path, -1, CancellationToken);
         Func<Task> directoryPath = () => Spool.SpoolAsync(new MemoryStream(), temp.Path + Path.DirectorySeparatorChar, 1, CancellationToken);

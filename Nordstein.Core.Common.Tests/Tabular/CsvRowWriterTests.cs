@@ -107,10 +107,12 @@ public sealed class CsvRowWriterTests : BaseTest<Module>
     {
         var dialect = new CsvDialect(',', Encoding.UTF8);
 
-        ((Action)(() => Writer.WriteRow(null!, ["a"], dialect))).Should().Throw<ArgumentNullException>();
-        ((Action)(() => Writer.WriteRow(new MemoryStream(), null!, dialect))).Should().Throw<ArgumentNullException>();
-        ((Action)(() => Writer.WriteRow(new MemoryStream(), ["a"], null!))).Should().Throw<ArgumentNullException>();
-        ((Action)(() => Writer.WriteRow(new MemoryStream(), [null!], dialect))).Should().Throw<ArgumentNullException>();
+#pragma warning disable CS8625 // WHY: the guards under test are reachable only with the null the annotations forbid.
+        ((Action)(() => Writer.WriteRow(null, ["a"], dialect))).Should().Throw<ArgumentNullException>();
+        ((Action)(() => Writer.WriteRow(new MemoryStream(), null, dialect))).Should().Throw<ArgumentNullException>();
+        ((Action)(() => Writer.WriteRow(new MemoryStream(), ["a"], null))).Should().Throw<ArgumentNullException>();
+        ((Action)(() => Writer.WriteRow(new MemoryStream(), [null], dialect))).Should().Throw<ArgumentNullException>();
+#pragma warning restore CS8625
     }
 
     [TestMethod]

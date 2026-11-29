@@ -78,8 +78,9 @@ public sealed class DomainEntityContractTests : BaseTest<Module>
         IServiceProvider services = GetServices();
         var repository = services.GetRequiredService<IRepository<ITestEntity>>();
 
-        // guard test
-        Action act = () => _ = new TestEntity(repository, null!);
+#pragma warning disable CS8625 // WHY: the guard under test is reachable only with the null the annotations forbid.
+        Action act = () => _ = new TestEntity(repository, null);
+#pragma warning restore CS8625
 
         act.Should().Throw<ArgumentNullException>().WithParameterName("clock");
     }
@@ -91,8 +92,9 @@ public sealed class DomainEntityContractTests : BaseTest<Module>
         var repository = services.GetRequiredService<IRepository<ITestEntity>>();
         DateTimeOffset past = DateTimeOffset.UtcNow.AddMinutes(-5);
 
-        // guard test
-        Action act = () => _ = new TestEntity(new ExistingEntityData(Guid.NewGuid(), past, past, false), repository, null!);
+#pragma warning disable CS8625 // WHY: the guard under test is reachable only with the null the annotations forbid.
+        Action act = () => _ = new TestEntity(new ExistingEntityData(Guid.NewGuid(), past, past, false), repository, null);
+#pragma warning restore CS8625
 
         act.Should().Throw<ArgumentNullException>().WithParameterName("clock");
     }
