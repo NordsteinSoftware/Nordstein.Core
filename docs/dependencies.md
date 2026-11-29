@@ -52,9 +52,8 @@ not taken.
   (`uses: actions/checkout@<40-hex sha> # v7.0.1`); Dependabot updates both. A tag can be moved to
   other code, a commit cannot. A new `uses:` follows the same form, its SHA taken from the action's
   own tag (`git ls-remote https://github.com/<owner>/<repo> refs/tags/<version>`), never guessed.
-- Still on a tag, until a verified SHA is pinned: `github/codeql-action/init@v4` and
-  `github/codeql-action/analyze@v4`. `tools/tests/test_dependency_policy.py` lists them and fails on
-  any other unpinned `uses:`.
+- `tools/tests/test_dependency_policy.py` fails on any `uses:` that is not pinned this way; a local
+  action (`./...`) is the only exception.
 - Binaries CI downloads (gitleaks, actionlint) are pinned by version in the URL; Dependabot does not
   track them, so their version is bumped by hand.
 - CI's `actionlint` job lints every workflow, the shell of its `run:` steps included.
