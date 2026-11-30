@@ -23,6 +23,23 @@ internal sealed class SecretFileLoader : ISecretFileLoader
     public bool TryLoad(string path, out byte[] bytes, out SecretFileRejection rejection)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
+
+        if (OperatingSystem.IsLinux())
+        {
+            // Every check on the open descriptor, and the read from it: no check-then-read gap.
+            rejection = LinuxSecretFile.TryRead(path, out bytes);
+            return rejection == SecretFileRejection.None;
+        }
+
+        return TryLoadByPath(path, out bytes, out rejection);
+    }
+
+    /// <summary>
+    /// The path-based checks for Windows and non-Linux Unix: each check and the read look the path
+    /// up again, so an entry swapped in between is read.
+    /// </summary>
+    private static bool TryLoadByPath(string path, out byte[] bytes, out SecretFileRejection rejection)
+    {
         bytes = [];
 
         if (!File.Exists(path))
