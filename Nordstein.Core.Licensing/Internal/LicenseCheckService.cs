@@ -103,15 +103,10 @@ internal sealed class LicenseCheckService : BackgroundService, ILicenseRefreshTr
                     }
                 }
 
+                // Task.WhenAny never throws: on shutdown the cancelled delay just completes it, and
+                // the while condition ends the loop.
                 var changed = licenseChanged;
-                try
-                {
-                    await Task.WhenAny(Task.Delay(delay, cancellationToken), changed.Task);
-                }
-                catch (OperationCanceledException)
-                {
-                    return;
-                }
+                await Task.WhenAny(Task.Delay(delay, cancellationToken), changed.Task);
 
                 if (changed.Task.IsCompleted)
                 {
