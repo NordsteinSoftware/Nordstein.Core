@@ -176,8 +176,8 @@ was ever wrapped under it).
   reads to the owner.
 - **Zeroization.** The loaded keys stay in pinned memory until the process ends; a memory dump or swapped
   page exposes them.
-- **Check then read.** `ISecretFileLoader` checks the file and then reads it; an entry swapped for a link in
-  between is read. The `0700` directory leaves that to the owner alone.
+- **Check then read, Windows only.** On Linux `ISecretFileLoader` checks and reads one open file
+  ([`io.md`](io.md)); on Windows it checks the path and then reads it, so an entry swapped in between is read.
 - **Placement.** Not detected: a link inside an excluded root that points at the key directory (a backup that
   follows links copies the ring), bind mounts, hard links. The check is point-in-time; it runs at every load
   and after the initialization write.

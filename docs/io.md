@@ -104,10 +104,18 @@ surfaces. The spool is not flushed to disk; a durable file goes through `IDurabl
 Loads a file's bytes only if it passes custody checks, so a mis-permissioned or link-swapped secret
 is refused rather than trusted:
 
-- The file exists and is **not a symbolic link** (`FileInfo.LinkTarget`) — links are refused to
-  prevent link-swap attacks.
-- On Unix, the file is mode `0600` and its parent directory is mode `0700`
-  (`File.GetUnixFileMode`).
+- The file exists, is a **regular file** and is **not a symbolic link** — links are refused to
+  prevent link-swap attacks. Links in the directories leading to it are followed.
+- On Unix, the file is mode `0600` and its parent directory is mode `0700`.
+
+On Linux the loader opens the parent directory once (`O_PATH | O_DIRECTORY`), opens the entry
+relative to it with `openat(O_NOFOLLOW | O_NONBLOCK)`, checks type and mode of both open
+descriptors with `statx(AT_EMPTY_PATH)` and reads from the same descriptor. After the open
+nothing is looked up by path, so a swap of the entry or the directory between check and read
+cannot change what is read. A FIFO, socket or device is refused without blocking (`Missing`).
+`statx` has one struct layout on every architecture (unlike `stat`) and needs Linux 4.11 with
+glibc 2.28 or musl 1.2.5; where it fails the load throws `IOException` (fail closed). On other
+platforms each check and the read look the path up again.
 
 Failures surface as `SecretFileException` (or the `SecretFileRejection` out-value of `TryLoad`); the
 message never contains the file's contents.
@@ -115,11 +123,12 @@ message never contains the file's contents.
 ### Windows and owner checks
 
 On Windows the Unix permission bits do not apply and are not evaluated — existence and symlink
-refusal still hold, but mode custody is not enforced. Linux/container deployments are the intended
-production custody target. Owner-versus-process verification is intentionally **not** performed: it
-would require reading the file owner via `stat`, whose struct layout differs across architectures
-(x86-64 vs arm64) and is not worth an unportable interop when mode `0600` already restricts reads to
-the owner. It remains a possible later addition, guarded behind the same platform checks.
+refusal still hold, but mode custody is not enforced, and the checks run on the path, so an
+entry swapped between check and read is read. Linux/container deployments are the intended
+production custody target. Owner-versus-process verification is intentionally **not** performed: mode
+`0600` already restricts reads to the owner, and refusing a file of another owner would be a new
+rejection that also stops a root process reading a user's file. The `statx` call on Linux already
+returns the owner, so it remains a possible later addition behind the same platform checks.
 
 ## `IPathContainment` — may this path be inside that root?
 
