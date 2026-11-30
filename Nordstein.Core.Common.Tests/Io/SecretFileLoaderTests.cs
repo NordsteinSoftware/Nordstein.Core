@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Net.Sockets;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Nordstein.Core.Common.Io;
@@ -115,6 +117,186 @@ public sealed class SecretFileLoaderTests : BaseTest<Module>
         bytes.Should().Equal("ok"u8.ToArray());
     }
 
+    [TestMethod]
+    public void Load_WhenPathIsADirectory_ThrowsMissing()
+    {
+        using ITempDirectory temp = NewTempDirectory();
+        string dir = CreateDirectory(temp, "vault", Mode0700);
+        string inner = CreateDirectory(temp, Path.Combine("vault", "inner"), Mode0600);
+
+        Action act = () => Loader.Load(inner);
+
+        act.Should().Throw<SecretFileException>()
+            .Which.Rejection.Should().Be(SecretFileRejection.Missing);
+        dir.Should().NotBeEmpty();
+    }
+
+    [TestMethod]
+    public void Load_WhenPathEndsInSeparator_ThrowsMissing()
+    {
+        using ITempDirectory temp = NewTempDirectory();
+        string dir = CreateDirectory(temp, "vault", Mode0700);
+
+        Action act = () => Loader.Load(dir + Path.DirectorySeparatorChar);
+
+        act.Should().Throw<SecretFileException>()
+            .Which.Rejection.Should().Be(SecretFileRejection.Missing);
+    }
+
+    [TestMethod]
+    public void Load_WhenFileIsEmpty_ReturnsNoBytes()
+    {
+        SkipIfUnixModesUnavailable();
+        using ITempDirectory temp = NewTempDirectory();
+        string secret = CreateSecretFile(temp, "empty.bin", []);
+
+        byte[] bytes = Loader.Load(secret);
+
+        bytes.Should().BeEmpty();
+    }
+
+    [TestMethod]
+    public void Load_WhenFileIsLargerThanOneRead_ReturnsAllBytes()
+    {
+        SkipIfUnixModesUnavailable();
+        using ITempDirectory temp = NewTempDirectory();
+        byte[] content = Enumerable.Range(0, 300_000).Select(i => (byte)i).ToArray();
+        string secret = CreateSecretFile(temp, "big.bin", content);
+
+        byte[] bytes = Loader.Load(secret);
+
+        bytes.Should().Equal(content);
+    }
+
+    [TestMethod]
+    public void Load_WhenParentIsALinkToAValidDirectory_ReturnsBytes()
+    {
+        SkipIfUnixModesUnavailable();
+        using ITempDirectory temp = NewTempDirectory();
+        string secret = CreateSecretFile(temp, "key.bin", "through link"u8.ToArray());
+        string linkedDir = temp.Combine("linked");
+        Directory.CreateSymbolicLink(linkedDir, Path.GetDirectoryName(secret) ?? string.Empty);
+
+        byte[] bytes = Loader.Load(Path.Combine(linkedDir, "key.bin"));
+
+        bytes.Should().Equal("through link"u8.ToArray());
+    }
+
+    [TestMethod]
+    public void Load_WhenDanglingSymlink_ThrowsIsSymlink()
+    {
+        SkipUnlessLinux();
+        using ITempDirectory temp = NewTempDirectory();
+        string dir = CreateDirectory(temp, "vault", Mode0700);
+        string link = Path.Combine(dir, "key.bin");
+        File.CreateSymbolicLink(link, Path.Combine(dir, "absent.bin"));
+
+        Action act = () => Loader.Load(link);
+
+        act.Should().Throw<SecretFileException>()
+            .Which.Rejection.Should().Be(SecretFileRejection.IsSymlink);
+    }
+
+    [TestMethod]
+    public void Load_WhenFifo_ThrowsMissingWithoutBlocking()
+    {
+        SkipUnlessLinux();
+        using ITempDirectory temp = NewTempDirectory();
+        string dir = CreateDirectory(temp, "vault", Mode0700);
+        string fifo = Path.Combine(dir, "key.bin");
+        using (Process mkfifo = Process.Start("mkfifo", ["-m", "600", fifo]))
+        {
+            mkfifo.WaitForExit();
+            mkfifo.ExitCode.Should().Be(0);
+        }
+
+        // A FIFO without a writer blocks a plain open or read forever; the loader must not.
+        Task<SecretFileRejection> load = Task.Run(() =>
+        {
+            Loader.TryLoad(fifo, out _, out SecretFileRejection rejection);
+            return rejection;
+        });
+
+        load.Wait(TimeSpan.FromSeconds(10)).Should().BeTrue("the loader opens with O_NONBLOCK and checks the type");
+        load.Result.Should().Be(SecretFileRejection.Missing);
+    }
+
+    [TestMethod]
+    public void Load_WhenUnixSocket_ThrowsMissing()
+    {
+        SkipUnlessLinux();
+        using ITempDirectory temp = NewTempDirectory();
+        string dir = CreateDirectory(temp, "vault", Mode0700);
+        string socketPath = Path.Combine(dir, "key.bin");
+        using Socket socket = new(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+        socket.Bind(new UnixDomainSocketEndPoint(socketPath));
+        SetMode(socketPath, Mode0600);
+
+        Action act = () => Loader.Load(socketPath);
+
+        act.Should().Throw<SecretFileException>()
+            .Which.Rejection.Should().Be(SecretFileRejection.Missing);
+    }
+
+    [TestMethod]
+    public void Load_WhenFileMode0000_ThrowsWrongMode()
+    {
+        SkipIfUnixModesUnavailable();
+        using ITempDirectory temp = NewTempDirectory();
+        string secret = CreateSecretFile(temp, "key.bin", "locked"u8.ToArray());
+        SetMode(secret, UnixFileMode.None);
+
+        Action act = () => Loader.Load(secret);
+
+        act.Should().Throw<SecretFileException>()
+            .Which.Rejection.Should().Be(SecretFileRejection.WrongMode);
+    }
+
+    [TestMethod]
+    public void Load_WhenParentIsNotSearchable_ThrowsWrongMode()
+    {
+        SkipUnlessLinux();
+        using ITempDirectory temp = NewTempDirectory();
+        string secret = CreateSecretFile(temp, "key.bin", "hidden"u8.ToArray());
+        string dir = Path.GetDirectoryName(secret) ?? string.Empty;
+        SetMode(dir, Mode0600);
+        try
+        {
+            Action act = () => Loader.Load(secret);
+
+            act.Should().Throw<SecretFileException>()
+                .Which.Rejection.Should().Be(SecretFileRejection.WrongMode);
+        }
+        finally
+        {
+            SetMode(dir, Mode0700);
+        }
+    }
+
+    [TestMethod]
+    public void Load_WhenAncestorIsMissing_ThrowsMissing()
+    {
+        using ITempDirectory temp = NewTempDirectory();
+
+        Action act = () => Loader.Load(Path.Combine(temp.Combine("absent-dir"), "key.bin"));
+
+        act.Should().Throw<SecretFileException>()
+            .Which.Rejection.Should().Be(SecretFileRejection.Missing);
+    }
+
+    [TestMethod]
+    public void Load_WhenAncestorIsAFile_ThrowsMissing()
+    {
+        SkipIfUnixModesUnavailable();
+        using ITempDirectory temp = NewTempDirectory();
+        string secret = CreateSecretFile(temp, "key.bin", "file"u8.ToArray());
+
+        Action act = () => Loader.Load(Path.Combine(secret, "key.bin"));
+
+        act.Should().Throw<SecretFileException>()
+            .Which.Rejection.Should().Be(SecretFileRejection.Missing);
+    }
+
     private string CreateSecretFile(ITempDirectory temp, string name, byte[] content)
     {
         string dir = CreateDirectory(temp, "vault", Mode0700);
@@ -137,6 +319,14 @@ public sealed class SecretFileLoaderTests : BaseTest<Module>
         if (!OperatingSystem.IsWindows())
         {
             File.SetUnixFileMode(path, mode);
+        }
+    }
+
+    private static void SkipUnlessLinux()
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            Assert.Inconclusive("The descriptor-based checks run on Linux only.");
         }
     }
 

@@ -6,11 +6,16 @@ namespace Nordstein.Core.Common.Io;
 /// </summary>
 /// <remarks>
 /// <para>
-/// The checks are: the file exists and is not a symbolic link, and — on Unix — has mode
-/// <c>0600</c> with a parent directory of mode <c>0700</c>. On Windows those Unix permission bits do
-/// not apply and are not evaluated; existence and symlink refusal still hold. Owner-versus-process
+/// The checks are: the file exists, is a regular file and is not a symbolic link, and — on Unix —
+/// has mode <c>0600</c> with a parent directory of mode <c>0700</c>. On Windows those Unix permission
+/// bits do not apply and are not evaluated; existence and symlink refusal still hold. Owner-versus-process
 /// verification is not performed here — mode <c>0600</c> already restricts reads to the owner — and
 /// remains a possible later addition.
+/// </para>
+/// <para>
+/// On Linux the file is opened once, without following a link and without blocking, and every
+/// check and the read use that open file and its open parent directory, so an entry swapped
+/// between check and read is never read. Elsewhere each check and the read look the path up again.
 /// </para>
 /// <para>Implementations are thread-safe and may be shared as singletons.</para>
 /// </remarks>
