@@ -13,7 +13,7 @@ namespace Nordstein.Core.Licensing.Tests;
 /// Fills the <see cref="LicenseCheckService"/> branches not covered by <c>LicenseCheckServiceTests</c>:
 /// the server-check-disabled short-circuit, the no-active-license no-op, restoring Active from
 /// Grace, an unresolvable server tier, a transient failure inside the periodic loop, waking on a
-/// runtime snapshot change, and the wake delay for an offline key without an expiry.
+/// runtime snapshot change, a clean stop while parked, and the wake delay for an offline key without an expiry.
 /// </summary>
 [TestClass]
 public sealed class LicenseCheckServiceEdgeCaseTests : BaseTest<Module>
@@ -217,6 +217,36 @@ public sealed class LicenseCheckServiceEdgeCaseTests : BaseTest<Module>
         }
 
         calls.Should().BeGreaterThanOrEqualTo(2, "the runtime change triggered a fresh check");
+    }
+
+    [TestMethod]
+    public async Task ExecuteAsync_StoppedWhileParked_CompletesWithoutFurtherChecks()
+    {
+        // Shutdown cancels the interval delay the loop parks on. The loop must end cleanly
+        // (completed, not faulted or cancelled) and must not run another check on its way out.
+        var clock = Clock();
+        var config = Module.Factory.Configuration(Module.Factory.CreateJwt(tier: TestTierPolicy.Premium));
+        var (services, server, _) = Compose(config, clock);
+        var checkService = services.GetRequiredService<LicenseCheckService>();
+
+        var calls = 0;
+        var firstCheck = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        server.CheckAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                Interlocked.Increment(ref calls);
+                firstCheck.TrySetResult();
+                return Valid(clock);
+            });
+
+        await checkService.StartAsync(CancellationToken);
+        await firstCheck.Task.WaitAsync(TimeSpan.FromSeconds(10), CancellationToken);
+        await checkService.StopAsync(CancellationToken);
+
+        Assert.IsNotNull(checkService.ExecuteTask);
+        await checkService.ExecuteTask.WaitAsync(TimeSpan.FromSeconds(10), CancellationToken);
+        checkService.ExecuteTask.Status.Should().Be(TaskStatus.RanToCompletion);
+        calls.Should().Be(1, "stopping a parked loop runs no further check");
     }
 
     [TestMethod]

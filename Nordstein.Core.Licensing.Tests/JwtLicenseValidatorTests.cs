@@ -33,6 +33,18 @@ public sealed class JwtLicenseValidatorTests
     }
 
     [TestMethod]
+    public void Validate_ValidToken_ExpiresAtIsTheExpClaim()
+    {
+        var expires = new DateTimeOffset(2099, 3, 4, 5, 6, 7, TimeSpan.Zero);
+        var jwt = factory.CreateJwt(expires: expires);
+
+        var snapshot = CreateValidator().Validate(jwt);
+
+        snapshot.ExpiresAt.Should().Be(expires);
+        snapshot.ExpiresAt?.Offset.Should().Be(TimeSpan.Zero);
+    }
+
+    [TestMethod]
     public void Validate_LegacyRs256Token_StillValidates()
     {
         // Backward compatibility: keys/licenses from before an ES256 migration must keep working.

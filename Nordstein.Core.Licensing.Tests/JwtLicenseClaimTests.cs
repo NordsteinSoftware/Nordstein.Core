@@ -10,7 +10,8 @@ namespace Nordstein.Core.Licensing.Tests;
 
 /// <summary>
 /// <see cref="JwtLicenseValidator"/> on tokens the shared factory cannot produce: no tier claim, a blank subject, an
-/// <c>offline</c> claim of an object type, and a signature that fails under the trusted key it names.
+/// <c>offline</c> claim of an object type, a JSON boolean <c>offline</c> claim checked on the wire, a token without
+/// <c>exp</c>, and a signature that fails under the trusted key it names.
 /// </summary>
 [TestClass]
 public sealed class JwtLicenseClaimTests
@@ -51,6 +52,30 @@ public sealed class JwtLicenseClaimTests
     }
 
     [TestMethod]
+    public void Validate_OfflineClaimJsonBooleanTrueOnTheWire_IsAnOfflineLicense()
+    {
+        using ECDsa key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        string jwt = Sign(key, [new Claim("tier", TestTierPolicy.Premium), new Claim("offline", "true", ClaimValueTypes.Boolean)]);
+        string payload = Base64UrlEncoder.Decode(jwt.Split('.')[1]);
+
+        payload.Should().Contain("\"offline\":true", "the claim must be a JSON boolean, not a string");
+        Validator(key).Validate(jwt).Offline.Should().BeTrue();
+    }
+
+    [TestMethod]
+    public void Validate_NoExpiryClaim_IsMalformed()
+    {
+        // The validator requires exp (lifetime validation), so a license without one never
+        // reaches the snapshot: it cannot become a perpetual key by omission.
+        using ECDsa key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        string jwt = Sign(key, [new Claim("tier", TestTierPolicy.Premium)], expires: null);
+
+        Action act = () => Validator(key).Validate(jwt);
+
+        act.Should().Throw<InvalidLicenseException>().Which.Reason.Should().Be(InvalidLicenseReason.Malformed);
+    }
+
+    [TestMethod]
     public void Validate_SignatureBrokenUnderTheNamedTrustedKey_IsBadSignature()
     {
         using ECDsa key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
@@ -78,7 +103,10 @@ public sealed class JwtLicenseClaimTests
             new TestTierPolicy(),
             NullLogger<JwtLicenseValidator>.Instance);
 
-    private static string Sign(ECDsa key, IEnumerable<Claim> claims, string? keyId = null)
+    private static string Sign(ECDsa key, IEnumerable<Claim> claims, string? keyId = null) =>
+        Sign(key, claims, DateTime.UtcNow.AddDays(30), keyId);
+
+    private static string Sign(ECDsa key, IEnumerable<Claim> claims, DateTime? expires, string? keyId = null)
     {
         var securityKey = new ECDsaSecurityKey(key) { KeyId = keyId };
         var token = new JwtSecurityToken(
@@ -86,7 +114,7 @@ public sealed class JwtLicenseClaimTests
             audience: Audience,
             claims: claims,
             notBefore: DateTime.UtcNow.AddMinutes(-5),
-            expires: DateTime.UtcNow.AddDays(30),
+            expires: expires,
             signingCredentials: new SigningCredentials(securityKey, SecurityAlgorithms.EcdsaSha256));
         return new JwtSecurityTokenHandler().WriteToken(token);
     }
