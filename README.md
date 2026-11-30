@@ -13,7 +13,7 @@ Pre-release: all eleven packages build, test and pack in CI. None is on a packag
 
 <a href="#quick-start">Quick start</a> · <a href="#packages">Packages</a> · <a href="docs/README.md">Docs</a> · <a href="#license">License</a>
 
-<img src="docs/assets/demo.gif" alt="Terminal: the solution builds with 0 warnings, all seven test projects pass, and the coverage gate passes at 98.4 % line and 95.0 % branch coverage" width="760">
+<img src="docs/assets/demo.gif" alt="Terminal: the solution builds with 0 warnings, all eleven test projects pass, and the coverage gate passes at 98.2 % line and 94.6 % branch coverage" width="760">
 
 </div>
 
