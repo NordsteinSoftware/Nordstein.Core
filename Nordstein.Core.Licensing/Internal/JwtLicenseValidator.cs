@@ -1,6 +1,5 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Cryptography;
-using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Microsoft.IdentityModel.Tokens;
 
@@ -140,9 +139,9 @@ internal sealed class JwtLicenseValidator : IJwtLicenseValidator
             }
         }
 
-        DateTimeOffset? expiresAt = token.Payload.Expiration is { } exp
-            ? DateTimeOffset.FromUnixTimeSeconds(exp)
-            : null;
+        // Lifetime validation requires exp (a token without one is rejected as Malformed), so
+        // ValidTo always carries the claim here, as a UTC DateTime.
+        var expiresAt = new DateTimeOffset(token.ValidTo, TimeSpan.Zero);
 
         var email = token.Subject;
 
@@ -163,23 +162,11 @@ internal sealed class JwtLicenseValidator : IJwtLicenseValidator
     /// contract: offline-only is signalled only by a JSON boolean <c>true</c>. A missing claim,
     /// <c>false</c>, a quoted string (even <c>"true"</c>), or a number all read as a normal online
     /// license. Never string-matched — the value must be a real boolean <c>true</c> to flip the
-    /// install offline. (Depending on the JWT library's deserialization the boolean surfaces as a
-    /// CLR <see cref="bool"/> or a <see cref="JsonElement"/>, so both are accepted.)
+    /// install offline. <see cref="JwtPayload"/> reads a JSON boolean as a CLR <see cref="bool"/>
+    /// and every other JSON type as something else, so a type test is the whole check.
     /// </summary>
-    private static bool ReadOfflineClaim(JwtSecurityToken token)
-    {
-        if (!token.Payload.TryGetValue("offline", out var raw) || raw is null)
-        {
-            return false;
-        }
-
-        return raw switch
-        {
-            bool flag => flag,
-            JsonElement { ValueKind: JsonValueKind.True } => true,
-            _ => false,
-        };
-    }
+    private static bool ReadOfflineClaim(JwtSecurityToken token) =>
+        token.Payload.TryGetValue("offline", out var raw) && raw is true;
 
     private string ParseTier(JwtSecurityToken token)
     {
