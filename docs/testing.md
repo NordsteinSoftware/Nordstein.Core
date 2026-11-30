@@ -59,6 +59,9 @@ python3 tools/coverage_gate.py --reports artifacts/coverage --floors tools/cover
   while the holes of an interpolated string are code; its test runs it over every C# file of the
   repository as a positive control (it must find `Validation.Success`) and a false-alarm check. A
   malformed event exits 1 and never blocks. It catches accidents; review and CI are the backstop.
+  Claude Code reads the hook from the project settings of the directory a session starts in, so
+  only a session started in the repository (or worktree) root runs it; a session started elsewhere
+  that later works in the repository does not (seen with Claude Code 2.1.332, 2026-11-30).
 - `.claude/agents/reviewer.md`: the adversarial reviewer for Standard of Care 3, read-only.
 
 ## Core principles (non-negotiable, shared across all Nordstein repos)
