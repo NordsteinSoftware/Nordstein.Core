@@ -3,6 +3,7 @@ using System.Runtime.CompilerServices;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Metadata;
+using Nordstein.Core.Common.Actors;
 using Nordstein.Core.Common.Time;
 using Nordstein.Core.Domain;
 using Nordstein.Core.Domain.Events;
@@ -50,6 +51,7 @@ public abstract class AbstractRepository<TDomainEntity, TStoredEntity> : IReposi
     private readonly IEntityCache<TDomainEntity>? cache;
     private readonly IEntityEventService entityEvents;
     private readonly IClock clock;
+    private readonly IActorContext actors;
 
     /// <summary>
     /// Initializes the repository with its required collaborators.
@@ -65,11 +67,17 @@ public abstract class AbstractRepository<TDomainEntity, TStoredEntity> : IReposi
     /// inside a single logical transaction.
     /// </param>
     /// <param name="clock">The clock that stamps <c>UpdatedAt</c> on every write this repository makes.</param>
+    /// <param name="actors">
+    /// Answers who acts; its <see cref="IActorContext.Current"/> is read on every write and stamped
+    /// as <c>CreatedBy</c> and <c>UpdatedBy</c>.
+    /// </param>
     /// <param name="cache">
     /// Optional scope-local entity cache. When <see langword="null"/> the repository performs no
     /// caching and always reads from the database.
     /// </param>
-    /// <exception cref="ArgumentNullException"><paramref name="clock"/> is null.</exception>
+    /// <exception cref="ArgumentNullException">
+    /// <paramref name="clock"/> or <paramref name="actors"/> is null.
+    /// </exception>
     protected AbstractRepository(
         IMapper<TDomainEntity, TStoredEntity> mapper,
         Func<DbContext> contextFactory,
@@ -77,11 +85,14 @@ public abstract class AbstractRepository<TDomainEntity, TStoredEntity> : IReposi
         IEntityEventService entityEvents,
         AmbientDbContext ambient,
         IClock clock,
+        IActorContext actors,
         IEntityCache<TDomainEntity>? cache = null)
     {
         ArgumentNullException.ThrowIfNull(clock);
+        ArgumentNullException.ThrowIfNull(actors);
         this.mapper = mapper;
         this.clock = clock;
+        this.actors = actors;
         this.contextFactory = contextFactory;
         this.transaction = transaction;
         this.entityEvents = entityEvents;
@@ -122,7 +133,7 @@ public abstract class AbstractRepository<TDomainEntity, TStoredEntity> : IReposi
     /// between the invalidation and the commit a concurrent reader on another flow can miss the
     /// cache, read the still **pre-commit** row and <c>Set()</c> it back. Nothing invalidated again
     /// afterwards, so that stale entity was served until the TTL expired. It carries a stale
-    /// <c>UpdatedAt</c>, which is the optimistic-concurrency token, so every write made against it in
+    /// <c>RowVersion</c>, which is the optimistic-concurrency token, so every write made against it in
     /// the meantime failed the pre-check in <see cref="UpdateCoreAsync"/> — turning a millisecond
     /// race into minutes of failing writes on hot, cached, mutated entities. Repeating the
     /// invalidation after the commit closes the window.
@@ -397,7 +408,7 @@ public abstract class AbstractRepository<TDomainEntity, TStoredEntity> : IReposi
             throw new EntityAlreadyExistsException(entity.Id, typeof(TDomainEntity));
         }
 
-        TStoredEntity stored = await mapper.Map(entity, cancellationToken);
+        TStoredEntity stored = StampInsert(await mapper.Map(entity, cancellationToken));
         EntityEntry<TStoredEntity> entry = context.Set<TStoredEntity>().Add(stored);
         await context.SaveChangesAsync(cancellationToken);
         InvalidateCacheEntry(entity.Id);
@@ -443,7 +454,7 @@ public abstract class AbstractRepository<TDomainEntity, TStoredEntity> : IReposi
             var stored = new List<TStoredEntity>(entities.Count);
             foreach (TDomainEntity entity in entities)
             {
-                stored.Add(await mapper.Map(entity, cancellationToken));
+                stored.Add(StampInsert(await mapper.Map(entity, cancellationToken)));
             }
 
             context.Set<TStoredEntity>().AddRange(stored);
@@ -500,32 +511,29 @@ public abstract class AbstractRepository<TDomainEntity, TStoredEntity> : IReposi
             throw new EntityNotFoundException(entity.Id, typeof(TDomainEntity));
         }
 
-        // check for optimistic concurrency conflict — compared at the database's persisted
-        // (microsecond) precision so a full-precision in-memory token (e.g. the entity AddAsync
-        // returns before any DB round-trip truncates it) does not spuriously conflict on the first
-        // update after an insert. See ConcurrencyTokenExtensions.
-        if (!existing.UpdatedAt.MatchesConcurrencyToken(entity.UpdatedAt))
+        // check for optimistic concurrency conflict: the caller must have read the version the
+        // row carries now. A counter, so two versions are never mistaken for one another.
+        if (existing.RowVersion != entity.RowVersion)
         {
             throw new OptimisticConcurrencyException(entity.Id, typeof(TDomainEntity));
         }
 
-        // Map the updated domain entity to storage entity, then stamp UpdatedAt centrally
-        // so callers don't have to bump it (and don't fight the concurrency check above).
+        // Map the updated domain entity to storage entity, then stamp the write centrally
+        // (UpdatedAt, UpdatedBy, the next RowVersion) so callers neither have to nor can.
         TStoredEntity mapped = await mapper.Map(entity, cancellationToken);
-        TStoredEntity updated = mapped with { UpdatedAt = clock.UtcNow };
+        TStoredEntity updated = StampUpdate(mapped, existing);
 
         // Update the tracked entity using EF Core's proper update mechanism
         EntityEntry<TStoredEntity> entry = context.Entry(existing);
         entry.CurrentValues.SetValues(updated);
-        RealignConcurrencyToken(entry);
 
         // Handle owned entities manually
         UpdateOwnedEntities(entry, updated);
 
         await UpdateRelationsAsync(context, updated, cancellationToken);
 
-        // UpdatedAt is configured as an EF concurrency token (see NordsteinDbContext.OnModelCreating),
-        // so SaveChanges emits `UPDATE ... WHERE UpdatedAt = @original` and a zero-rowcount result —
+        // RowVersion is configured as an EF concurrency token (see NordsteinDbContext.OnModelCreating),
+        // so SaveChanges emits `UPDATE ... WHERE RowVersion = @original` and a zero-rowcount result —
         // a concurrent writer won the race — surfaces as DbUpdateConcurrencyException. The database
         // WHERE-clause check catches a genuine race that the in-app pre-check above cannot: both
         // writers read the same token, but another committed first.
@@ -569,7 +577,7 @@ public abstract class AbstractRepository<TDomainEntity, TStoredEntity> : IReposi
             }
             catch (DbUpdateConcurrencyException)
             {
-                // UpdatedAt is a concurrency token, so the DELETE carries `WHERE UpdatedAt = @original`.
+                // RowVersion is a concurrency token, so the DELETE carries `WHERE RowVersion = @original`.
                 // A concurrent writer modified or removed the row after our read, so it no longer
                 // matches the version we loaded — treat it as "not removed by us" rather than throwing.
                 return false;
@@ -633,29 +641,35 @@ public abstract class AbstractRepository<TDomainEntity, TStoredEntity> : IReposi
     }
 
     /// <summary>
-    /// Realigns the <c>UpdatedAt</c> concurrency-token original value to the precision a relational
-    /// store persists (microseconds) before a tracked update/archive is saved. A row inserted or
-    /// updated earlier in this same context is still tracked at .NET's 100-nanosecond precision, which
-    /// would otherwise spuriously fail the DB-level <c>WHERE UpdatedAt = @original</c> check against the
-    /// microsecond value the database actually stored. Call after <c>SetValues</c> (which mutates the
-    /// current value but leaves the original intact). See <see cref="ConcurrencyTokenExtensions"/>.
-    /// <para>
-    /// Only the relational provider truncates <c>UpdatedAt</c> to microseconds on persist; the EF Core
-    /// in-memory provider stores the full .NET 100-nanosecond value verbatim. Truncating the tracked
-    /// original value there would make EF's own concurrency check compare a truncated original against
-    /// the full-precision stored value and throw <c>DbUpdateConcurrencyException</c> on every ordinary
-    /// single-actor update — so the realignment is skipped on non-relational providers.
-    /// </para>
+    /// Stamps <paramref name="changed"/> as the next version of the row <paramref name="existing"/>
+    /// was read as: <c>UpdatedAt</c> from the clock, <c>UpdatedBy</c> from the current actor,
+    /// <c>RowVersion</c> one above the row's, and <c>CreatedBy</c> kept from the row. Every tracked
+    /// update goes through it, so a derived repository that writes a row itself (a soft delete, a
+    /// state change) calls it on the values it is about to set.
     /// </summary>
-    protected static void RealignConcurrencyToken(EntityEntry<TStoredEntity> entry)
-    {
-        if (!entry.Context.Database.IsRelational())
+    /// <param name="changed">The values about to be written; not modified.</param>
+    /// <param name="existing">
+    /// The row as it was read in this unit of work. Read its values before any
+    /// <c>SetValues</c> on its entry: the method takes the version and the creator from it.
+    /// </param>
+    /// <returns>A copy of <paramref name="changed"/> with the four members set.</returns>
+    /// <exception cref="OverflowException">
+    /// The row was written <see cref="long.MaxValue"/> times.
+    /// </exception>
+    protected TStoredEntity StampUpdate(TStoredEntity changed, TStoredEntity existing)
+        => changed with
         {
-            return;
-        }
+            UpdatedAt = clock.UtcNow,
+            UpdatedBy = actors.Current.Id,
+            RowVersion = checked(existing.RowVersion + 1),
+            CreatedBy = existing.CreatedBy,
+        };
 
-        PropertyEntry<TStoredEntity, DateTimeOffset> updatedAt = entry.Property(e => e.UpdatedAt);
-        updatedAt.OriginalValue = updatedAt.OriginalValue.TruncateToMicroseconds();
+    // The first version of a row: written once, by the current actor.
+    private TStoredEntity StampInsert(TStoredEntity mapped)
+    {
+        Guid actor = actors.Current.Id;
+        return mapped with { RowVersion = 1, CreatedBy = actor, UpdatedBy = actor };
     }
 
     /// <summary>

@@ -2,6 +2,7 @@ using Autofac;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using NSubstitute;
+using Nordstein.Core.Common.Actors;
 using Nordstein.Core.Common.Time;
 using Nordstein.Core.Domain.Events;
 using Nordstein.Core.Testing.Time;
@@ -24,6 +25,10 @@ public sealed class Module : Autofac.Module
         // instance. It starts at the container's creation, so rows a test builds from the system
         // clock and rows the repositories stamp stay in the same era.
         builder.Register(_ => new ManualClock(DateTimeOffset.UtcNow)).AsSelf().As<IClock>().SingleInstance();
+
+        // The foundation stamps CreatedBy and UpdatedBy from the container's actor context; a test
+        // names the actor through this instance. Until it does, the system actor writes.
+        builder.RegisterType<SwitchableActorContext>().AsSelf().As<IActorContext>().SingleInstance();
 
         // One per container: a test arms the lock hook through the instance its repository holds.
         builder.RegisterType<ArchiveLockProbe>().AsSelf().SingleInstance();

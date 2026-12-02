@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
+using Nordstein.Core.Common.Actors;
 using Nordstein.Core.Common.Time;
 using Nordstein.Core.Domain;
 using Nordstein.Core.Domain.Events;
@@ -156,9 +157,7 @@ public sealed class StorageEdgePathTests : BaseTest<Module>
 
         race.Armed = true;
         OptimisticConcurrencyException thrown = (await FluentActions
-            .Awaiting(() => repository.UpdateAsync(
-                new TestThing { Id = added.Id, CreatedAt = added.CreatedAt, UpdatedAt = added.UpdatedAt, Name = "after" },
-                CancellationToken))
+            .Awaiting(() => repository.UpdateAsync((TestThing)added with { Name = "after" }, CancellationToken))
             .Should().ThrowAsync<OptimisticConcurrencyException>()).Which;
         race.Armed = false;
 
@@ -274,6 +273,7 @@ public sealed class StorageEdgePathTests : BaseTest<Module>
             services.GetRequiredService<IEntityEventService>(),
             services.GetRequiredService<AmbientDbContext>(),
             services.GetRequiredService<IClock>(),
+            services.GetRequiredService<IActorContext>(),
             services.GetRequiredService<IEntityCache<ITestCachedThing>>());
 
     private async Task AddBehindTheCacheAsync(IServiceProvider services, string name)
@@ -322,7 +322,7 @@ public sealed class StorageEdgePathTests : BaseTest<Module>
             InterceptionResult<int> result,
             CancellationToken cancellationToken = default)
             => Armed
-                ? throw new DbUpdateConcurrencyException("Simulated lost race: the row's UpdatedAt moved on.")
+                ? throw new DbUpdateConcurrencyException("Simulated lost race: the row's RowVersion moved on.")
                 : base.SavingChangesAsync(eventData, result, cancellationToken);
     }
 }

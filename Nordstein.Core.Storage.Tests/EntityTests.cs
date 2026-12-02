@@ -4,7 +4,8 @@ using AwesomeAssertions;
 namespace Nordstein.Core.Storage.Tests;
 
 /// <summary>
-/// The stored-entity base validates its identity/timestamp trio.
+/// The stored-entity base validates its identity/timestamp trio and its row version, and leaves
+/// the members the repository stamps at their defaults.
 /// </summary>
 [TestClass]
 public sealed class EntityTests
@@ -52,5 +53,29 @@ public sealed class EntityTests
 
         results.Where(r => r != ValidationResult.Success).Should().ContainSingle()
             .Which.MemberNames.Should().Equal("UpdatedAt");
+    }
+
+    [TestMethod]
+    public void RowVersionAndAuthorship_OfAnEntityAMapperBuilt_AreUnsetUntilTheRepositoryStampsThem()
+    {
+        DateTimeOffset past = DateTimeOffset.UtcNow.AddMinutes(-1);
+
+        var entity = new TestThingEntity { Id = Guid.NewGuid(), CreatedAt = past, UpdatedAt = past, Name = "mapped" };
+
+        entity.RowVersion.Should().Be(0);
+        entity.CreatedBy.Should().Be(Guid.Empty);
+        entity.UpdatedBy.Should().Be(Guid.Empty);
+    }
+
+    [TestMethod]
+    public void Validate_WithANegativeRowVersion_YieldsOneFailure()
+    {
+        DateTimeOffset past = DateTimeOffset.UtcNow.AddMinutes(-1);
+        var entity = new TestThingEntity { Id = Guid.NewGuid(), CreatedAt = past, UpdatedAt = past, Name = "bad", RowVersion = -1 };
+
+        IEnumerable<ValidationResult> results = entity.Validate(new ValidationContext(entity));
+
+        results.Where(r => r != ValidationResult.Success).Should().ContainSingle()
+            .Which.MemberNames.Should().Equal("RowVersion");
     }
 }

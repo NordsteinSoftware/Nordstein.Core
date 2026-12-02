@@ -7,7 +7,7 @@ namespace Nordstein.Core.Storage;
 /// <summary>
 /// Reusable EF Core context base for Nordstein products. It owns the two behaviours every product
 /// context shares — applying the discovered <see cref="IModelConfiguration"/> slices and enforcing
-/// the <see cref="Entity.UpdatedAt"/> optimistic-concurrency-token convention — while each product
+/// the <see cref="Entity.RowVersion"/> optimistic-concurrency-token convention — while each product
 /// derives a concrete context that carries its own identity (for <c>DbContextOptions&lt;TContext&gt;</c>
 /// and its migrations assembly) and its provider wiring.
 /// </summary>
@@ -41,20 +41,28 @@ public abstract class NordsteinDbContext : DbContext
             configuration.CreateModel(modelBuilder);
         }
 
-        // Every persisted entity derives from Entity and carries an UpdatedAt timestamp that the
-        // repositories stamp on each write. Marking it as a concurrency token makes EF emit
-        // `UPDATE/DELETE ... WHERE UpdatedAt = @original` and check the affected row count, so a
+        // Every persisted entity derives from Entity and carries a RowVersion that the
+        // repositories raise by one on each write. Marking it as a concurrency token makes EF emit
+        // `UPDATE/DELETE ... WHERE RowVersion = @original` and check the affected row count, so a
         // concurrent writer that already moved the row on causes a DbUpdateConcurrencyException
         // instead of a silent lost update. This enforces optimistic concurrency at the database —
-        // the in-app pre-check in AbstractRepository.UpdateCoreAsync is only a fast-fail. (The
-        // in-memory provider ignores concurrency tokens, so unit tests are unaffected.)
+        // the in-app pre-check in AbstractRepository.UpdateCoreAsync is only a fast-fail. A counter,
+        // not the UpdatedAt timestamp: two writes stamped with the same instant (a clock that
+        // stands still, a coarse clock) would carry the same token (ADR 0009).
         foreach (IMutableEntityType entityType in modelBuilder.Model.GetEntityTypes())
         {
-            IMutableProperty? updatedAt = entityType.FindProperty(nameof(Entity.UpdatedAt));
-            if (updatedAt is not null && updatedAt.ClrType == typeof(DateTimeOffset))
+            if (!typeof(Entity).IsAssignableFrom(entityType.ClrType))
             {
-                updatedAt.IsConcurrencyToken = true;
+                continue;
             }
+
+            // A model that ignores the column would store rows whose version never moves: every
+            // stale write would pass. Refuse the model instead.
+            IMutableProperty rowVersion = entityType.FindProperty(nameof(Entity.RowVersion))
+                ?? throw new InvalidOperationException(
+                    $"The model of {entityType.ClrType.Name} does not map {nameof(Entity.RowVersion)}. " +
+                    "It is the optimistic-concurrency token of every stored entity and cannot be ignored.");
+            rowVersion.IsConcurrencyToken = true;
         }
     }
 

@@ -2,6 +2,7 @@ using System.ComponentModel.DataAnnotations;
 using JetBrains.Annotations;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using Nordstein.Core.Common.Actors;
 using Nordstein.Core.Common.Time;
 using Nordstein.Core.Domain;
 using Nordstein.Core.Domain.Events;
@@ -32,6 +33,9 @@ internal sealed record TestThing : ITestThing
     public required Guid Id { get; init; }
     public required DateTimeOffset CreatedAt { get; init; }
     public required DateTimeOffset UpdatedAt { get; init; }
+    public long RowVersion { get; init; }
+    public Guid CreatedBy { get; init; }
+    public Guid UpdatedBy { get; init; }
     public string Name { get; init; } = string.Empty;
 
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext) => [];
@@ -63,6 +67,9 @@ internal sealed class TestThingMapper : IMapper<ITestThing, TestThingEntity>
             Id = storedEntity.Id,
             CreatedAt = storedEntity.CreatedAt,
             UpdatedAt = storedEntity.UpdatedAt,
+            RowVersion = storedEntity.RowVersion,
+            CreatedBy = storedEntity.CreatedBy,
+            UpdatedBy = storedEntity.UpdatedBy,
             Name = storedEntity.Name,
         });
 
@@ -86,8 +93,9 @@ internal sealed class TestThingRepository : AbstractRepository<ITestThing, TestT
         IEntityEventService entityEvents,
         AmbientDbContext ambient,
         IClock clock,
+        IActorContext actors,
         IEntityCache<ITestThing>? cache = null)
-        : base(mapper, contextFactory, transaction, entityEvents, ambient, clock, cache)
+        : base(mapper, contextFactory, transaction, entityEvents, ambient, clock, actors, cache)
     {
     }
 }
@@ -106,6 +114,9 @@ internal sealed record TestCachedThing : ITestCachedThing
     public required Guid Id { get; init; }
     public required DateTimeOffset CreatedAt { get; init; }
     public required DateTimeOffset UpdatedAt { get; init; }
+    public long RowVersion { get; init; }
+    public Guid CreatedBy { get; init; }
+    public Guid UpdatedBy { get; init; }
     public string Name { get; init; } = string.Empty;
 
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext) => [];
@@ -138,6 +149,9 @@ internal sealed class TestCachedThingMapper : IMapper<ITestCachedThing, TestCach
             Id = storedEntity.Id,
             CreatedAt = storedEntity.CreatedAt,
             UpdatedAt = storedEntity.UpdatedAt,
+            RowVersion = storedEntity.RowVersion,
+            CreatedBy = storedEntity.CreatedBy,
+            UpdatedBy = storedEntity.UpdatedBy,
             Name = storedEntity.Name,
         });
 
@@ -161,8 +175,9 @@ internal sealed class TestCachedThingRepository : AbstractRepository<ITestCached
         IEntityEventService entityEvents,
         AmbientDbContext ambient,
         IClock clock,
+        IActorContext actors,
         IEntityCache<ITestCachedThing>? cache = null)
-        : base(mapper, contextFactory, transaction, entityEvents, ambient, clock, cache)
+        : base(mapper, contextFactory, transaction, entityEvents, ambient, clock, actors, cache)
     {
     }
 }
@@ -187,6 +202,9 @@ internal sealed record TestDoc : ITestDoc
     public required Guid Id { get; init; }
     public required DateTimeOffset CreatedAt { get; init; }
     public required DateTimeOffset UpdatedAt { get; init; }
+    public long RowVersion { get; init; }
+    public Guid CreatedBy { get; init; }
+    public Guid UpdatedBy { get; init; }
     public bool IsArchived { get; init; }
     public string Title { get; init; } = string.Empty;
 
@@ -220,6 +238,9 @@ internal sealed class TestDocMapper : IMapper<ITestDoc, TestDocEntity>
             Id = storedEntity.Id,
             CreatedAt = storedEntity.CreatedAt,
             UpdatedAt = storedEntity.UpdatedAt,
+            RowVersion = storedEntity.RowVersion,
+            CreatedBy = storedEntity.CreatedBy,
+            UpdatedBy = storedEntity.UpdatedBy,
             IsArchived = storedEntity.IsArchived,
             Title = storedEntity.Title,
         });
@@ -247,9 +268,10 @@ internal sealed class TestDocRepository : ArchivableRepository<ITestDoc, TestDoc
         IEntityEventService entityEvents,
         AmbientDbContext ambient,
         IClock clock,
+        IActorContext actors,
         ArchiveLockProbe probe,
         IEntityCache<ITestDoc>? cache = null)
-        : base(mapper, contextFactory, transaction, entityEvents, ambient, clock, cache)
+        : base(mapper, contextFactory, transaction, entityEvents, ambient, clock, actors, cache)
     {
         this.probe = probe;
     }
@@ -281,6 +303,9 @@ internal sealed record TestLockedDoc : ITestLockedDoc
     public required Guid Id { get; init; }
     public required DateTimeOffset CreatedAt { get; init; }
     public required DateTimeOffset UpdatedAt { get; init; }
+    public long RowVersion { get; init; }
+    public Guid CreatedBy { get; init; }
+    public Guid UpdatedBy { get; init; }
     public bool IsArchived { get; init; }
     public string Title { get; init; } = string.Empty;
 
@@ -314,6 +339,9 @@ internal sealed class TestLockedDocMapper : IMapper<ITestLockedDoc, TestLockedDo
             Id = storedEntity.Id,
             CreatedAt = storedEntity.CreatedAt,
             UpdatedAt = storedEntity.UpdatedAt,
+            RowVersion = storedEntity.RowVersion,
+            CreatedBy = storedEntity.CreatedBy,
+            UpdatedBy = storedEntity.UpdatedBy,
             IsArchived = storedEntity.IsArchived,
             Title = storedEntity.Title,
         });
@@ -339,8 +367,9 @@ internal sealed class TestLockedDocRepository : ArchivableRepository<ITestLocked
         IEntityEventService entityEvents,
         AmbientDbContext ambient,
         IClock clock,
+        IActorContext actors,
         IEntityCache<ITestLockedDoc>? cache = null)
-        : base(mapper, contextFactory, transaction, entityEvents, ambient, clock, cache)
+        : base(mapper, contextFactory, transaction, entityEvents, ambient, clock, actors, cache)
     {
     }
 
@@ -363,6 +392,9 @@ internal sealed record TestOwner : ITestOwner
     public required Guid Id { get; init; }
     public required DateTimeOffset CreatedAt { get; init; }
     public required DateTimeOffset UpdatedAt { get; init; }
+    public long RowVersion { get; init; }
+    public Guid CreatedBy { get; init; }
+    public Guid UpdatedBy { get; init; }
     public string Label { get; init; } = string.Empty;
     public string? Note { get; init; }
 
@@ -402,6 +434,9 @@ internal sealed class TestOwnerMapper : IMapper<ITestOwner, TestOwnerEntity>
             Id = storedEntity.Id,
             CreatedAt = storedEntity.CreatedAt,
             UpdatedAt = storedEntity.UpdatedAt,
+            RowVersion = storedEntity.RowVersion,
+            CreatedBy = storedEntity.CreatedBy,
+            UpdatedBy = storedEntity.UpdatedBy,
             Label = storedEntity.Label,
             Note = storedEntity.Note?.Text,
         });
@@ -427,8 +462,9 @@ internal sealed class TestOwnerRepository : AbstractRepository<ITestOwner, TestO
         IEntityEventService entityEvents,
         AmbientDbContext ambient,
         IClock clock,
+        IActorContext actors,
         IEntityCache<ITestOwner>? cache = null)
-        : base(mapper, contextFactory, transaction, entityEvents, ambient, clock, cache)
+        : base(mapper, contextFactory, transaction, entityEvents, ambient, clock, actors, cache)
     {
     }
 }
@@ -447,6 +483,9 @@ internal sealed record TestGuardedThing : ITestGuardedThing
     public required Guid Id { get; init; }
     public required DateTimeOffset CreatedAt { get; init; }
     public required DateTimeOffset UpdatedAt { get; init; }
+    public long RowVersion { get; init; }
+    public Guid CreatedBy { get; init; }
+    public Guid UpdatedBy { get; init; }
     public string Name { get; init; } = string.Empty;
 
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext) => [];
@@ -478,6 +517,9 @@ internal sealed class TestGuardedThingMapper : IMapper<ITestGuardedThing, TestGu
             Id = storedEntity.Id,
             CreatedAt = storedEntity.CreatedAt,
             UpdatedAt = storedEntity.UpdatedAt,
+            RowVersion = storedEntity.RowVersion,
+            CreatedBy = storedEntity.CreatedBy,
+            UpdatedBy = storedEntity.UpdatedBy,
             Name = storedEntity.Name,
         });
 
@@ -501,8 +543,9 @@ internal sealed class TestGuardedThingRepository : AbstractRepository<ITestGuard
         IEntityEventService entityEvents,
         AmbientDbContext ambient,
         IClock clock,
+        IActorContext actors,
         IEntityCache<ITestGuardedThing>? cache = null)
-        : base(mapper, contextFactory, transaction, entityEvents, ambient, clock, cache)
+        : base(mapper, contextFactory, transaction, entityEvents, ambient, clock, actors, cache)
     {
     }
 

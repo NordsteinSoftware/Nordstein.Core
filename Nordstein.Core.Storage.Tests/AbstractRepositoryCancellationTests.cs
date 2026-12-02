@@ -1,6 +1,7 @@
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Nordstein.Core.Common.Actors;
 using Nordstein.Core.Common.Time;
 using Nordstein.Core.Domain;
 using Nordstein.Core.Domain.Events;
@@ -95,7 +96,8 @@ public sealed class AbstractRepositoryCancellationTests : BaseTest<Module>
             transaction,
             services.GetRequiredService<IEntityEventService>(),
             services.GetRequiredService<AmbientDbContext>(),
-            services.GetRequiredService<IClock>());
+            services.GetRequiredService<IClock>(),
+            services.GetRequiredService<IActorContext>());
         return (repository, transaction, callerSource.Token);
     }
 

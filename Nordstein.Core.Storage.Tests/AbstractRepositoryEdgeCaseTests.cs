@@ -17,9 +17,7 @@ namespace Nordstein.Core.Storage.Tests;
 [TestClass]
 public sealed class AbstractRepositoryEdgeCaseTests : BaseTest<Module>
 {
-    // A deliberately old timestamp: it becomes the initial concurrency token, so an update that
-    // bumps UpdatedAt to "now" is unambiguously a different (later) version — no reliance on the
-    // wall clock ticking between two rapid calls.
+    // A deliberately old timestamp for rows whose creation time a test must tell from "now".
     private static readonly DateTimeOffset Epoch = new(2020, 1, 1, 0, 0, 0, TimeSpan.Zero);
 
     private static IRepository<ITestThing> Repo(IServiceProvider services)
@@ -31,8 +29,9 @@ public sealed class AbstractRepositoryEdgeCaseTests : BaseTest<Module>
         return new TestThing { Id = Guid.NewGuid(), CreatedAt = now, UpdatedAt = now, Name = name };
     }
 
-    private static ITestThing WithToken(ITestThing thing, string name, DateTimeOffset token)
-        => new TestThing { Id = thing.Id, CreatedAt = thing.CreatedAt, UpdatedAt = token, Name = name };
+    // The version of the row the caller read, with another name: RowVersion is the token it carries.
+    private static ITestThing Renamed(ITestThing read, string name)
+        => (TestThing)read with { Name = name };
 
     [TestMethod]
     public async Task AddAsync_WhenIdAlreadyExists_Throws()
@@ -42,7 +41,7 @@ public sealed class AbstractRepositoryEdgeCaseTests : BaseTest<Module>
         ITestThing existing = await repository.AddAsync(NewThing("first"), CancellationToken);
 
         // A second add of the same id hits the in-context existence guard in AddCoreAsync.
-        ITestThing duplicate = WithToken(existing, "second", existing.UpdatedAt);
+        ITestThing duplicate = Renamed(existing, "second");
 
         await FluentActions
             .Invoking(() => repository.AddAsync(duplicate, CancellationToken))
@@ -60,12 +59,12 @@ public sealed class AbstractRepositoryEdgeCaseTests : BaseTest<Module>
         IRepository<ITestThing> repository = Repo(services);
         ITestThing added = await repository.AddAsync(NewThing("v1", Epoch), CancellationToken);
 
-        // First update succeeds and advances the concurrency token from Epoch to "now".
-        await repository.UpdateAsync(WithToken(added, "v2", added.UpdatedAt), CancellationToken);
+        // First update succeeds and advances the row version from 1 to 2.
+        await repository.UpdateAsync(Renamed(added, "v2"), CancellationToken);
 
-        // Re-using the original (now stale) token must fail the in-app pre-check before any DB save.
+        // Re-using the version read first (now stale) must fail the in-app pre-check before any DB save.
         await FluentActions
-            .Invoking(() => repository.UpdateAsync(WithToken(added, "v3", Epoch), CancellationToken))
+            .Invoking(() => repository.UpdateAsync(Renamed(added, "v3"), CancellationToken))
             .Should().ThrowAsync<OptimisticConcurrencyException>();
 
         // The losing writer's value never landed.
@@ -79,12 +78,12 @@ public sealed class AbstractRepositoryEdgeCaseTests : BaseTest<Module>
         IRepository<ITestThing> repository = Repo(services);
         ITestThing inserted = await repository.UpsertAsync(NewThing("v1", Epoch), CancellationToken);
 
-        // Advance the token via a legitimate upsert-update.
-        await repository.UpsertAsync(WithToken(inserted, "v2", inserted.UpdatedAt), CancellationToken);
+        // Advance the row version via a legitimate upsert-update.
+        await repository.UpsertAsync(Renamed(inserted, "v2"), CancellationToken);
 
-        // Upsert routes an existing id through UpdateCoreAsync, so the stale token conflicts there too.
+        // Upsert routes an existing id through UpdateCoreAsync, so the stale version conflicts there too.
         await FluentActions
-            .Invoking(() => repository.UpsertAsync(WithToken(inserted, "v3", Epoch), CancellationToken))
+            .Invoking(() => repository.UpsertAsync(Renamed(inserted, "v3"), CancellationToken))
             .Should().ThrowAsync<OptimisticConcurrencyException>();
     }
 

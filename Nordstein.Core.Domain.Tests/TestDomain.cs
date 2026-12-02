@@ -128,4 +128,11 @@ internal sealed record ExistingEntityData(
     Guid Id,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
-    bool IsArchived) : IDomainEntityData;
+    bool IsArchived) : IDomainEntityData
+{
+    public long RowVersion { get; init; }
+
+    public Guid CreatedBy { get; init; }
+
+    public Guid UpdatedBy { get; init; }
+}
