@@ -1,4 +1,6 @@
 using Autofac;
+using Nordstein.Core.Common.Actors;
+using Nordstein.Core.Common.Actors.Internal;
 using Nordstein.Core.Common.Async;
 using Nordstein.Core.Common.Async.Internal;
 using Nordstein.Core.Common.Conversion;
@@ -58,6 +60,11 @@ public class Module : Autofac.Module
         builder.RegisterType<AsyncLock>().As<IAsyncLock>().SingleInstance();
 
         builder.RegisterType<SystemClock>().As<IClock>().SingleInstance();
+
+        // Who acts when nobody is signed in: the system actor. A product with users registers its own
+        // IActorContext per lifetime scope. Registered before this module it keeps the default out;
+        // registered after it, it is the later registration and wins.
+        builder.RegisterType<SystemActorContext>().As<IActorContext>().SingleInstance().IfNotRegistered(typeof(IActorContext));
 
         builder.RegisterType<AppVersion>().As<IAppVersion>().SingleInstance();
 
