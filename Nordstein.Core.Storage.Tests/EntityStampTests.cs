@@ -79,7 +79,7 @@ public sealed class EntityStampTests : BaseTest<Module>
     }
 
     [TestMethod]
-    public async Task UpdateAsync_RaisesTheVersionByOne_NamesTheWriter_KeepsTheCreator()
+    public async Task UpdateAsync_UnderAnotherActor_RaisesTheVersionAndNamesTheWriterAndKeepsTheCreator()
     {
         IServiceProvider services = GetServices();
         SwitchableActorContext actors = services.GetRequiredService<SwitchableActorContext>();
@@ -215,7 +215,7 @@ public sealed class EntityStampTests : BaseTest<Module>
     }
 
     [TestMethod]
-    public async Task ArchiveAsync_IsAWrite_RaisesTheVersionAndNamesTheWriter()
+    public async Task ArchiveAsync_OfALiveRow_RaisesTheVersionAndNamesTheWriter()
     {
         IServiceProvider services = GetServices();
         SwitchableActorContext actors = services.GetRequiredService<SwitchableActorContext>();
@@ -233,7 +233,7 @@ public sealed class EntityStampTests : BaseTest<Module>
     }
 
     [TestMethod]
-    public async Task ArchiveAsync_MakesTheVersionReadBeforeItStale()
+    public async Task UpdateAsync_WithAVersionReadBeforeAnArchive_IsRefused()
     {
         IServiceProvider services = GetServices();
         var repository = services.GetRequiredService<ITestDocRepository>();
@@ -262,7 +262,7 @@ public sealed class EntityStampTests : BaseTest<Module>
     }
 
     [TestMethod]
-    public async Task Unarchive_IsAWrite_RaisesTheVersionAndNamesTheWriter()
+    public async Task Unarchive_OfAnArchivedRow_RaisesTheVersionAndNamesTheWriter()
     {
         IServiceProvider services = GetServices();
         SwitchableActorContext actors = services.GetRequiredService<SwitchableActorContext>();
@@ -296,6 +296,20 @@ public sealed class EntityStampTests : BaseTest<Module>
             .WithMessage("The model of TestThingEntity does not map RowVersion.*");
     }
 
+    [TestMethod]
+    public void Model_WithAKeylessEntityThatLeavesTheRowVersionOut_IsBuiltWithoutAToken()
+    {
+        DbContextOptions<ReadOnlyContext> options = new DbContextOptionsBuilder<ReadOnlyContext>()
+            .UseInMemoryDatabase("core-storage-read-only-" + Guid.NewGuid())
+            .Options;
+        using var context = new ReadOnlyContext([new KeylessConfiguration()], options);
+
+        var entityType = context.Model.FindEntityType(typeof(TestThingEntity));
+
+        entityType.Should().NotBeNull();
+        entityType.GetProperties().Should().NotContain(property => property.IsConcurrencyToken);
+    }
+
     private static IRepository<ITestThing> Things(IServiceProvider services)
         => services.GetRequiredService<IRepository<ITestThing>>();
 
@@ -318,6 +332,25 @@ public sealed class EntityStampTests : BaseTest<Module>
             : base(configurations, options)
         {
         }
+    }
+
+    private sealed class ReadOnlyContext : NordsteinDbContext
+    {
+        public ReadOnlyContext(IEnumerable<IModelConfiguration> configurations, DbContextOptions<ReadOnlyContext> options)
+            : base(configurations, options)
+        {
+        }
+    }
+
+    // A read model over the entity's shape, as a view would be mapped: never written.
+    private sealed class KeylessConfiguration : IModelConfiguration
+    {
+        public void CreateModel(ModelBuilder builder)
+            => builder.Entity<TestThingEntity>(entity =>
+            {
+                entity.HasNoKey();
+                entity.Ignore(thing => thing.RowVersion);
+            });
     }
 
     // Not an AbstractEntityConfiguration, so discovery never takes it for the entity's configuration.

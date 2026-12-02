@@ -63,7 +63,8 @@ what happens to the code that relied on the old token.
    as the concurrency token of every type that derives from `Entity`, so the database refuses
    the write of a writer that lost a race after that check. `UpdatedAt` is no token any more
    and stays as information. A model that ignores `RowVersion` is refused when it is built: its
-   rows would never change version, and every stale write would pass.
+   rows would never change version, and every stale write would pass. A keyless type (a view) is
+   never written and is left alone.
 7. **A write returns the stored state, and the caller continues with it.** That held for
    `UpdateAsync` already. It now holds for `AddAsync` too: the instance handed in keeps version
    0, and a later update from it is refused with `OptimisticConcurrencyException`.

@@ -49,9 +49,11 @@ public abstract class NordsteinDbContext : DbContext
         // the in-app pre-check in AbstractRepository.UpdateCoreAsync is only a fast-fail. A counter,
         // not the UpdatedAt timestamp: two writes stamped with the same instant (a clock that
         // stands still, a coarse clock) would carry the same token (ADR 0009).
+        // A keyless type (a view, a query result) is never written, so it needs no token and may
+        // leave the column out.
         foreach (IMutableEntityType entityType in modelBuilder.Model.GetEntityTypes())
         {
-            if (!typeof(Entity).IsAssignableFrom(entityType.ClrType))
+            if (!typeof(Entity).IsAssignableFrom(entityType.ClrType) || entityType.IsKeyless)
             {
                 continue;
             }

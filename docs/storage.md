@@ -102,7 +102,8 @@ stored `… : Entity` record with `[StoredDomainEntity(typeof(IThing))]`, an
 - **The repository stamps every write**
   ([ADR 0009](adr/0009-entity-base-row-version-authorship-and-the-actor-seam.md)). A repository constructor takes the container's `IClock` and
   `IActorContext` ([`actors.md`](actors.md)) after `AmbientDbContext`, and reads both on each write,
-  never the machine clock and never a remembered actor.
+  never the machine clock and never a remembered actor. `Nordstein.Core.Common.Module` registers
+  both; a container without that module registers its own.
   - An insert (`AddAsync`, `AddRangeAsync`, the insert of `UpsertAsync`) stores `RowVersion` 1 and the
     current actor as `CreatedBy` and `UpdatedBy`.
   - Every later write (`UpdateAsync`, the update of `UpsertAsync`, archive, unarchive) stores
@@ -115,7 +116,7 @@ stored `… : Entity` record with `[StoredDomainEntity(typeof(IThing))]`, an
   @original` guards against lost updates. The repository pre-checks in memory (the caller's version
   must be the row's) and the database enforces it for the writer that lost a race after that check.
   `UpdatedAt` is no token: two writes of one instant differ in their version. A model that ignores
-  `RowVersion` is refused when it is built.
+  `RowVersion` is refused when it is built; a keyless type (a view) is never written and may.
 - **A write of your own goes through `StampUpdate`.** A derived repository that changes a tracked row
   itself computes the new values with `StampUpdate(changed, existing)` before `SetValues`; it sets
   `UpdatedAt`, `UpdatedBy`, the next `RowVersion` and keeps `CreatedBy`:

@@ -66,7 +66,8 @@ Decision record: [ADR 0009](adr/0009-entity-base-row-version-authorship-and-the-
 | Member | Set by | Meaning |
 |--------|--------|---------|
 | `Id` | the entity, when it is created | A UUID version 7 whose time part is the clock reading that also gives `CreatedAt`. Ids of later milliseconds sort later, which keeps the inserts of a large table at the end of its primary-key index. Two ids of one millisecond have no defined order. An id shows its creation time and is no secret. Ids stored earlier, of any version, stay valid. |
-| `CreatedAt`, `UpdatedAt` | the entity when created; the repository on every later write | Information. `UpdatedAt` is not the concurrency token. |
+| `CreatedAt` | the entity, when it is created | The clock reading of the entity's creation. |
+| `UpdatedAt` | the entity when created; the repository on every later write | When the row was last written. Information: it is not the concurrency token. |
 | `RowVersion` | the repository | `0` while the entity was never stored, `1` after the insert, one more after every write. The optimistic-concurrency token: a write is refused with `OptimisticConcurrencyException` unless it names the version the row has now. |
 | `CreatedBy`, `UpdatedBy` | the repository | The id of the actor ([`actors.md`](actors.md)) of the insert and of the latest write; `Guid.Empty` while the entity was never stored. |
 | `IsArchived` | the repository (`ArchiveAsync`) | Soft delete, for an `IArchivable`. |
