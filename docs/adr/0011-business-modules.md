@@ -121,12 +121,15 @@ part from joining its tables to another's.
   `Nordstein.Core.Domain`: `BusinessModuleDomainExtensions.UseDomain`. In
   `Nordstein.Core.Storage`: `BusinessModuleStorageExtensions.UseStorage` and the constructor
   `StorageFoundationModule<TContext>()`.
-- **Two behaviour changes in the storage foundation**, neither of which a product on Core meets
-  today:
+- **Three behaviour changes in the storage foundation and the domain module**, none of which a
+  product on Core meets today:
   - Registering `StorageFoundationModule<TContext>` twice in one container registers the context,
     the transaction seam and each stored entity once. Before, every registration was repeated.
     The same holds in the configuration of a child scope of a container that has the foundation:
     the scope adds only what the container lacks.
+  - What the configuration of one child scope registers, of the storage foundation or of
+    `Nordstein.Core.Domain.Module`, no longer counts for a sibling scope. Before, a second scope
+    that registered the same assembly got nothing when the container had the module too.
   - Registering it for two context types in one container throws. Before, the later context
     silently served every repository.
 - **A product that moves to modules moves its tables.** A table that joins a module gets the
@@ -135,4 +138,5 @@ part from joining its tables to another's.
 - **Reference data another module needs is read through that module's contract**, not joined in
   SQL. List queries that span modules are a topic of the list query item of #106.
 - **Docs:** [`../modules.md`](../modules.md) is new; [`../architecture.md`](../architecture.md),
-  [`../domain.md`](../domain.md) and [`../storage.md`](../storage.md) name the declaration.
+  [`../domain.md`](../domain.md) and [`../storage.md`](../storage.md) name the declaration;
+  [`../tenancy.md`](../tenancy.md) says what a scope's configuration may register.
