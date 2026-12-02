@@ -3,6 +3,7 @@ using Autofac.Core;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Nordstein.Core.Common.Tenancy;
+using Nordstein.Core.Common.Tenancy.Internal;
 using Nordstein.Core.Testing;
 
 namespace Nordstein.Core.Common.Tests.Tenancy;
@@ -185,6 +186,99 @@ public sealed class TenantScopeTests : BaseTest<Module>
         act.Should().Throw<FormatException>();
         using ILifetimeScope north = container.BeginTenantScope(_ => { });
         north.Resolve<Ledger>().Should().NotBeNull();
+    }
+
+    [TestMethod]
+    public void BeginTenantScope_OnADisposedContainer_Throws()
+    {
+        IContainer container = BuildContainer(builder => builder.RegisterType<Ledger>().InstancePerTenant());
+        container.Dispose();
+
+        Action act = () => container.BeginTenantScope(_ => { });
+
+        act.Should().Throw<ObjectDisposedException>();
+    }
+
+    [TestMethod]
+    public void InstancePerTenant_ResolvedByManyUnitsOfWorkAtOnce_IsStillOneInstancePerTenant()
+    {
+        ILifetimeScope container = Container(builder => builder.RegisterType<Ledger>().InstancePerTenant());
+        using ILifetimeScope north = container.BeginTenantScope(_ => { });
+        Ledger[] resolved = new Ledger[64];
+
+        Parallel.For(0, resolved.Length, index =>
+        {
+            using ILifetimeScope unitOfWork = north.BeginLifetimeScope();
+            resolved[index] = unitOfWork.Resolve<Ledger>();
+        });
+
+        resolved.Distinct().Should().ContainSingle();
+    }
+
+    [TestMethod]
+    public void InstancePerTenant_RegisteredInATenantScopesOwnCallback_IsOneInstanceForThatTenant()
+    {
+        ILifetimeScope container = Container(_ => { });
+        using ILifetimeScope north = container.BeginTenantScope(
+            builder => builder.RegisterType<Ledger>().InstancePerTenant());
+        using ILifetimeScope south = container.BeginTenantScope(
+            builder => builder.RegisterType<Ledger>().InstancePerTenant());
+        using ILifetimeScope unitOfWork = north.BeginLifetimeScope();
+
+        unitOfWork.Resolve<Ledger>().Should().BeSameAs(north.Resolve<Ledger>());
+        south.Resolve<Ledger>().Should().NotBeSameAs(north.Resolve<Ledger>());
+        container.IsRegistered<Ledger>().Should().BeFalse();
+    }
+
+    [TestMethod]
+    public void InstancePerTenant_RegisteredInTheCallbackOfAnotherScope_IsOneInstanceForThatScopeAsSingleInstanceIs()
+    {
+        // A module registered in the callback of a child scope, not in the container: the
+        // component is kept by the scope that holds its registration and ends with it, exactly
+        // as a SingleInstance registration made there.
+        ILifetimeScope container = Container(_ => { });
+        ILifetimeScope first = container.BeginLifetimeScope(
+            builder => builder.RegisterType<Ledger>().InstancePerTenant());
+        using ILifetimeScope second = container.BeginLifetimeScope(
+            builder => builder.RegisterType<Ledger>().InstancePerTenant());
+        Ledger ofFirst = first.Resolve<Ledger>();
+        using ILifetimeScope inner = first.BeginLifetimeScope();
+        Ledger fromInside = inner.Resolve<Ledger>();
+        Ledger ofSecond = second.Resolve<Ledger>();
+
+        first.Dispose();
+
+        fromInside.Should().BeSameAs(ofFirst);
+        ofSecond.Should().NotBeSameAs(ofFirst);
+        ofFirst.IsDisposed.Should().BeTrue();
+        ofSecond.IsDisposed.Should().BeFalse();
+    }
+
+    [TestMethod]
+    public void InstancePerTenant_RegisteredInTheCallbackOfAUnitOfWork_StaysInThatUnitOfWork()
+    {
+        ILifetimeScope container = Container(_ => { });
+        using ILifetimeScope north = container.BeginTenantScope(_ => { });
+        ILifetimeScope unitOfWork = north.BeginLifetimeScope(
+            builder => builder.RegisterType<Ledger>().InstancePerTenant());
+        Ledger ofTheUnitOfWork = unitOfWork.Resolve<Ledger>();
+
+        unitOfWork.Dispose();
+
+        ofTheUnitOfWork.IsDisposed.Should().BeTrue();
+        north.IsRegistered<Ledger>().Should().BeFalse();
+    }
+
+    [TestMethod]
+    public void TenantScopeLifetime_NullScope_Throws()
+    {
+        IComponentLifetime lifetime = new TenantScopeLifetime();
+
+#pragma warning disable CS8625 // WHY: the guard under test is reachable only with the null the annotations forbid.
+        Action act = () => lifetime.FindScope(null);
+#pragma warning restore CS8625
+
+        act.Should().Throw<ArgumentNullException>().WithParameterName("mostNestedVisibleScope");
     }
 
     [TestMethod]

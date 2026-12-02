@@ -1,6 +1,8 @@
 using Autofac;
 using Autofac.Builder;
+using Autofac.Core;
 using Autofac.Core.Lifetime;
+using Nordstein.Core.Common.Tenancy.Internal;
 
 namespace Nordstein.Core.Common.Tenancy;
 
@@ -27,18 +29,15 @@ namespace Nordstein.Core.Common.Tenancy;
 /// </remarks>
 public static class TenantScopeExtensions
 {
-    // The tag of a tenant's lifetime scope. A value of Core's own, so no scope that a product or a
-    // framework tags is taken for a tenant by accident.
-    private const string Tag = "Nordstein.Core.Common.Tenancy.TenantScope";
-
     /// <summary>
     /// Begins the scope of one tenant as a child of the container.
     /// </summary>
     /// <remarks>
     /// The caller owns the returned scope and disposes it when the tenant is no longer served;
     /// that disposes every instance registered with <see cref="InstancePerTenant"/> that the scope
-    /// created. Disposing the container does not dispose the scope. Begin the units of work of the
-    /// tenant with <c>BeginLifetimeScope</c> on the returned scope. Thread-safe.
+    /// created. Disposing the container does not dispose the scope: dispose every tenant scope
+    /// first, because a scope that outlives its container can resolve nothing new. Begin the units
+    /// of work of the tenant with <c>BeginLifetimeScope</c> on the returned scope. Thread-safe.
     /// </remarks>
     /// <param name="container">The root lifetime scope of the process.</param>
     /// <param name="configure">
@@ -54,6 +53,7 @@ public static class TenantScopeExtensions
     /// <paramref name="container"/> is not the root scope: a tenant scope lives beside the other
     /// tenants' scopes, never inside a unit of work or inside another tenant's scope.
     /// </exception>
+    /// <exception cref="ObjectDisposedException"><paramref name="container"/> is disposed.</exception>
     public static ILifetimeScope BeginTenantScope(this ILifetimeScope container, Action<ContainerBuilder> configure)
     {
         ArgumentNullException.ThrowIfNull(container);
@@ -64,7 +64,7 @@ public static class TenantScopeExtensions
                 "A tenant scope is begun on the container, never inside a unit of work or another tenant's scope.");
         }
 
-        return container.BeginLifetimeScope(Tag, configure);
+        return container.BeginLifetimeScope(TenantScopeLifetime.Tag, configure);
     }
 
     /// <summary>
@@ -77,7 +77,16 @@ public static class TenantScopeExtensions
     /// dependencies resolve there and see that tenant's registrations, and it is disposed with
     /// that scope. Resolved outside every tenant scope, the component is the container's own
     /// instance, which belongs to no tenant scope: in a deployment of several tenants, keep it
-    /// from being built there by registering what it needs in the tenant scopes only.
+    /// from being built there by registering what it needs in the tenant scopes only. A
+    /// <c>SingleInstance</c> component is built in the container, so one that depends on a
+    /// per-tenant component gets that instance of no tenant: what uses a per-tenant component is
+    /// itself per tenant or shorter-lived.
+    /// <para>
+    /// Made in the configuration callback of a scope instead of on the container's builder, the
+    /// registration is kept by that scope, as a <c>SingleInstance</c> registration made there is:
+    /// one instance for the scope and what it encloses, disposed with it. In the callback of
+    /// <see cref="BeginTenantScope"/> that is one instance for that tenant.
+    /// </para>
     /// </remarks>
     /// <typeparam name="TLimit">The registration's limit type.</typeparam>
     /// <typeparam name="TActivatorData">The registration's activator data.</typeparam>
@@ -89,6 +98,8 @@ public static class TenantScopeExtensions
         this IRegistrationBuilder<TLimit, TActivatorData, TRegistrationStyle> registration)
     {
         ArgumentNullException.ThrowIfNull(registration);
-        return registration.InstancePerMatchingLifetimeScope(Tag, LifetimeScope.RootTag);
+        registration.RegistrationData.Sharing = InstanceSharing.Shared;
+        registration.RegistrationData.Lifetime = new TenantScopeLifetime();
+        return registration;
     }
 }

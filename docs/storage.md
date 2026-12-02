@@ -21,7 +21,7 @@ PostgreSQL.
 | `AbstractRepository<TDomain,TStored>` | Generic CRUD, paging (ordered by `CreatedAt` descending, then `Id` descending — a total order, so offset pages never repeat or skip same-instant rows), upsert, `GetMany`, optimistic concurrency on `RowVersion`, the stamp of every write (`StampUpdate`), deferred change notifications, optional caching. |
 | `ArchivableRepository<TDomain,TStored>` | Adds soft-delete (`ArchiveAsync`/`UnarchiveAsync`), excludes archived rows from list queries, and can refuse hard deletes. |
 | `AmbientDbContext`, `ITransaction` (from Core.Domain) | The ambient-transaction seam: one shared context/connection per logical unit, with post-commit side effects. |
-| `IEntityCache<T>`, `EntityCache<T>`, `EntityCacheVersions<T>`, `CacheableAttribute` | In-memory cache for slow-changing reference data, scope-local with process-wide invalidation. |
+| `IEntityCache<T>`, `EntityCache<T>`, `EntityCacheVersions<T>`, `CacheableAttribute` | In-memory cache for slow-changing reference data, scope-local, with invalidation that reaches every scope of the tenant ([`tenancy.md`](tenancy.md)). |
 | `AbstractEntityConfiguration<T>`, `IModelConfiguration` | The per-entity EF configuration seam applied by `NordsteinDbContext`. |
 | `LikePattern`, `ArchivableQueryExtensions.ExcludeArchived` | Query helpers. |
 | `IRequestTimingSource`, `RequestTimingOptionsExtensions.AddRequestTimings` | Opt-in command timing into the unit of work's `IRequestTimings` — see [Request timings](#request-timings). |
@@ -89,8 +89,13 @@ builder.Register<DbContextOptions<StorageDbContext>>(ct =>
 `StorageFoundationModule` registers `AmbientDbContext`, `ITransaction`, an ambient-aware
 `Func<DbContext>`, and — per discovered entity — the entity, its `AbstractEntityConfiguration<>` (as
 `IModelConfiguration`), its `AbstractRepository<,>` (as every interface it implements) and, when the
-entity is `[Cacheable]`, its `IEntityCache<>` and singleton `EntityCacheVersions<>`. A product service
+entity is `[Cacheable]`, its `IEntityCache<>` and per-tenant `EntityCacheVersions<>`. A product service
 that needs the concrete context registers its own `Func<StorageDbContext>` the same way.
+
+A deployment that serves several tenants, each with its own database, registers
+`DbContextOptions<TContext>` in each tenant scope instead of in the container
+([`tenancy.md`](tenancy.md)); nothing else in the wiring changes, because contexts and repositories are
+created in the unit of work and read the options there.
 
 **3. Per entity, five product-side pieces** (discovered automatically): a domain interface + entity, a
 stored `… : Entity` record with `[StoredDomainEntity(typeof(IThing))]`, an
@@ -137,9 +142,10 @@ stored `… : Entity` record with `[StoredDomainEntity(typeof(IThing))]`, an
   `SELECT 1 … FOR NO KEY UPDATE`) so a concurrent archive of the same row returns `false` before any
   relation clean-up, not after it through the concurrency token.
 - **Reference-data cache.** Mark a slow-changing entity `[Cacheable]`. Entries are per-lifetime-scope
-  (a cached domain object holds the repository it came from), but invalidation is process-wide via the
-  singleton `EntityCacheVersions<>`. Never cache high-volume entities. The cache is bypassed while a
-  transaction is active.
+  (a cached domain object holds the repository it came from), but invalidation reaches every unit of
+  work of the tenant via the per-tenant `EntityCacheVersions<>` ([`tenancy.md`](tenancy.md); where no
+  tenant scope is begun that is the whole process). Never cache high-volume entities. The cache is
+  bypassed while a transaction is active.
 - **The transaction seam.** Repository writes run inside `ITransaction.InvokeAsync`. Nested calls share
   the one ambient context/connection (never promoting to a two-phase transaction), and change
   notifications fire only after the outermost commit. The caller's cancellation token is honored when

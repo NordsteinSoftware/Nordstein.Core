@@ -97,6 +97,7 @@ area — do not rely on this file alone:
 | [`docs/text.md`](docs/text.md) | Touching `Nordstein.Core.Common.Text` — the text normalizer and its offset maps, structure markers, the chunker and the Markdown renderer, quote folding and exact-once matching, storable text, the strict UTF-8 encoding |
 | [`docs/settings.md`](docs/settings.md) | Touching `Nordstein.Core.Common.Settings` — setting attributes, the registry, naming, value checks, template resolution |
 | [`docs/actors.md`](docs/actors.md) | Touching `Nordstein.Core.Common.Actors`, or anything that asks or answers who acts — `IActorContext`, `Actor`, the system actor, the author a repository stamps on a write |
+| [`docs/tenancy.md`](docs/tenancy.md) | Touching `Nordstein.Core.Common.Tenancy`, or adding a service that keeps state or resources in memory (a cache, a hub, a key, a connection) — `InstancePerTenant`, `BeginTenantScope`, what may be process-wide |
 | [`docs/domain.md`](docs/domain.md) | Touching the domain foundation (`Nordstein.Core.Domain`) — entity/object contracts, factory delegates, generators, repositories, archiving |
 | [`docs/storage.md`](docs/storage.md) | Touching `Nordstein.Core.Storage` — `NordsteinDbContext`, generic repositories, the transaction seam, the cache |
 | [`docs/validation.md`](docs/validation.md) | Touching validation helpers, or adding validation to anything |

@@ -9,7 +9,7 @@ Product-agnostic EF Core storage foundation for Nordstein applications.
   optimistic concurrency on a row version, the author of every write (`CreatedBy`, `UpdatedBy`),
   deferred change notifications and an optional reference-data cache
 - The ambient-transaction seam: `AmbientDbContext` and `ITransaction`
-- `EntityCache<>` / `EntityCacheVersions<>` — a scope-local cache with process-wide invalidation
+- `EntityCache<>` / `EntityCacheVersions<>` — a scope-local cache whose invalidation reaches every scope of the tenant (the whole process where no tenant scope is begun)
 - `AbstractEntityConfiguration<>`, and helpers (`LikePattern`, `ExcludeArchived`)
 - Autofac discovery of a consuming assembly's entities, configurations and repositories
 

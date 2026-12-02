@@ -9,10 +9,11 @@ namespace Nordstein.Core.Common.Events.Internal;
 /// </summary>
 /// <remarks>
 /// <para>
-/// A stateful singleton by design: its state (the kept events, the subscriptions, the last id, the replay
-/// floor) is private and touched only under one <see cref="IAsyncLock"/> key, which publish, subscribe, release
-/// and dispose all take, so a replay never duplicates or reorders a live event. Nothing under the lock waits:
-/// channel writes never block (a full subscription ends instead), and channel continuations run asynchronously,
+/// Stateful and shared by design, one per tenant (one for the container where no tenant scope is begun):
+/// its state (the kept events, the subscriptions, the last id, the replay floor) is private and touched
+/// only under one <see cref="IAsyncLock"/> key, which publish, subscribe, release and dispose all take, so
+/// a replay never duplicates or reorders a live event. Nothing under the lock waits: channel writes never
+/// block (a full subscription ends instead), and channel continuations run asynchronously,
 /// so no reader code runs on the publisher's thread.
 /// </para>
 /// <para>

@@ -8,9 +8,10 @@ namespace Nordstein.Core.Storage;
 /// repository it was materialized from, and that repository closes over its resolving scope, so a
 /// singleton cache would serve entities bound to a disposed scope.
 ///
-/// Invalidation is nevertheless process-wide: validity is decided by the shared singleton
-/// <see cref="EntityCacheVersions{TDomainEntity}"/>, so a write in a request scope also invalidates
-/// the root-scope copy that singleton services (e.g. an ingestion executor) read through.
+/// Invalidation nevertheless reaches every scope of the tenant: validity is decided by the
+/// <see cref="EntityCacheVersions{TDomainEntity}"/> the tenant's scopes share (one for the whole
+/// container where no tenant scope is begun), so a write in a request scope also invalidates the
+/// copy that a longer-lived service (e.g. an ingestion executor) reads through.
 ///
 /// Callers (in practice <see cref="AbstractRepository{TDomainEntity,TStoredEntity}"/>) are
 /// responsible for transaction safety: do not read from or populate the cache while an

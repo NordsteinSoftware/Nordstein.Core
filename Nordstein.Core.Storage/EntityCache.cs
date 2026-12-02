@@ -6,8 +6,8 @@ namespace Nordstein.Core.Storage;
 
 /// <summary>
 /// Default <see cref="IEntityCache{TDomainEntity}"/>: a scope-local entry store whose validity is
-/// decided process-wide by the shared <see cref="EntityCacheVersions{TDomainEntity}"/>, with a TTL
-/// safety net against missed invalidations.
+/// decided for the whole tenant by the shared <see cref="EntityCacheVersions{TDomainEntity}"/>, with
+/// a TTL safety net against missed invalidations.
 /// </summary>
 [UsedImplicitly]
 public sealed class EntityCache<TDomainEntity> : IEntityCache<TDomainEntity>
@@ -21,8 +21,9 @@ public sealed class EntityCache<TDomainEntity> : IEntityCache<TDomainEntity>
     private readonly TimeSpan ttl;
     private readonly TimeProvider clock;
 
-    // Shared across every lifetime scope, so a write in one scope invalidates the copies held by
-    // all the others — including the root-scope cache a singleton read path reads through.
+    // Shared across every lifetime scope of the tenant, so a write in one scope invalidates the
+    // copies held by all the others — including the root-scope cache a singleton read path reads
+    // through where no tenant scope is begun.
     // See EntityCacheVersions for why the entries themselves must stay scope-local.
     private readonly EntityCacheVersions<TDomainEntity> versions;
 
@@ -33,7 +34,7 @@ public sealed class EntityCache<TDomainEntity> : IEntityCache<TDomainEntity>
     /// Creates a scope-local cache backed by the shared <paramref name="versions"/> registry.
     /// </summary>
     /// <param name="versions">
-    /// The process-wide version counters that coordinate invalidations across DI lifetime scopes.
+    /// The tenant's version counters that coordinate invalidations across DI lifetime scopes.
     /// </param>
     /// <param name="clock">
     /// The time provider used for TTL calculations. Defaults to <see cref="TimeProvider.System"/>
