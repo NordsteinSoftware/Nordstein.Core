@@ -7,10 +7,15 @@ singleton registered in `Nordstein.Core.Common.Module`; none holds an entity or 
 
 ## The one rule this area lives by
 
-Core never knows what an account, a user, a session or a stored record is. The caller keeps every piece of
+`Nordstein.Core.Common.Security` never knows what an account, a user, a session or a stored record is. The caller keeps every piece of
 state (failure counts, lock ends, token hashes, wrapped values) beside its own records and hands Core only
 values: a count, an instant, a prefix, the strings that identify an account, the bytes that bind a wrapped
-value to its slot. Core decides nothing about persistence except the master key ring's own file.
+value to its slot. This area decides nothing about persistence except the master key ring's own file.
+
+The rule binds this area, not Core as a whole: accounts, sessions and API keys as stored records are the
+territory of the identity package that
+[ADR 0008](adr/0008-core-as-the-platform-for-large-business-applications.md) decision 6 plans. That package
+will be a caller of these primitives like any product is today, and changes nothing here.
 
 ## Credentials
 
