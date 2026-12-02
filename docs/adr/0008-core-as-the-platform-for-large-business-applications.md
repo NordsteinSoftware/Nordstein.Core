@@ -1,6 +1,7 @@
 # ADR 0008: Core becomes the platform for large business applications
 
-- Status: accepted (the owner accepted all nine decisions, 2026-12-02)
+- Status: accepted (the owner accepted all nine decisions, 2026-12-02, and chose the form of
+  decision 2 that keeps multi-tenancy possible later that day)
 - Date: 2026-12-02
 - Issue: [#106](https://github.com/NordsteinSoftware/Nordstein.Core/issues/106) (the work, in order)
 - Amends: ADR 0007 decision 1 (ASP.NET Core counts as a provider; opt-in packages of one
@@ -60,12 +61,21 @@ costs a data migration of every table in every installation.
    production behaviour needs PostgreSQL ships an implementation for tests, so a product's unit
    tests need no container; the PostgreSQL implementation itself is tested on a real PostgreSQL
    (ADR 0007 decision 6).
-2. **One installation and one database per customer; companies and sites inside it.** Core builds
-   no shared-database multi-tenancy: no tenant key, no tenant query filter, no key ring per
-   tenant. Inside an installation the organisation structure (companies, sites, departments) is
-   data. A record that belongs to a company carries the company's id, and that id scopes
-   permissions, number ranges and settings. Company scope is opt-in per entity, as archiving is:
-   a user or shared master data belongs to no company.
+2. **One database per tenant; companies and sites inside it. One deployment serving several
+   tenants stays possible.** A tenant is one organisation that licenses a product and owns its
+   data. A tenant's data lives in a database of its own, under a master key ring of its own.
+   Today one installation serves one tenant. Multi-tenancy, if a product needs it, takes this
+   shape: one deployment, several tenants, a database per tenant, chosen per request. To keep
+   that path open, everything that belongs to one tenant (the database connection, the key
+   ring, the licence, caches, stored settings) is reached through a tenant scope, and no new
+   Core service assumes that its process serves a single tenant. The services that assume it
+   today (the master key ring, the licence service, the entity cache) are brought under the
+   rule before a deployment serves a second tenant. Core builds no shared-database
+   multi-tenancy: no tenant key on a row, no tenant query filter. Inside a tenant's database
+   the organisation structure (companies, sites, departments) is data. A record that belongs to
+   a company carries the company's id, and that id scopes permissions, number ranges and
+   settings. Company scope is opt-in per entity, as archiving is: a user or shared master data
+   belongs to no company.
 3. **No Core service may assume it is the only process.** Every service is correct with several
    application nodes and separate worker processes on one database, whether or not an
    installation runs more than one. A service that keeps state in the process says in its docs
@@ -125,6 +135,8 @@ Each is settled by the change that implements it, in a decision record that name
 
 - Decision 1: whether `Nordstein.Core.Storage.Postgres` takes the Npgsql EF Core provider as its
   one provider dependency, judged against [`../dependencies.md`](../dependencies.md).
+- Decision 2: the shape of the tenant scope, and how a request or a job selects it. Until a
+  deployment serves a second tenant there is exactly one.
 - Decision 4: one `DbContext` for the product or one per module; whether a reference across
   modules is backed by a database foreign key; the shape of the declaration.
 - Decision 5: how an entity that is not stored yet presents its authorship; the id of the system
@@ -139,10 +151,14 @@ Each is settled by the change that implements it, in a decision record that name
 - **Core stays a small kernel; each product builds its platform.** The state before this record.
   Rejected: sign-in, permissions and audit would exist once per product, and a fix would land in
   one copy.
-- **Shared-database multi-tenancy.** One database for several customers, a tenant key on every
-  row. Rejected: no hosted multi-customer offering is planned, and a tenant filter on every query
-  is the largest leak risk a platform can carry. Hosting several customers stays possible as
-  several installations.
+- **Shared-database multi-tenancy.** One database for several tenants, a tenant key on every
+  row. Rejected: a tenant filter on every query is the largest leak risk a platform can carry,
+  and it must be built into every table from the first day. A database per tenant isolates by
+  construction and gives backup, restore, retention and key custody per tenant for free.
+  Serving several tenants from one deployment stays possible through decision 2.
+- **One installation per tenant, with no path to multi-tenancy.** The first form of decision 2.
+  Changed the same day: the owner wants multi-tenancy kept possible and chose a database per
+  tenant for it. The rule that keeps it open costs little while no new service exists.
 - **Every contract implementable on any relational database.** Rejected: gapless numbering, a
   partitioned audit trail, locks across nodes and a job queue each need database features; written
   neutrally, each is weaker or written twice.
