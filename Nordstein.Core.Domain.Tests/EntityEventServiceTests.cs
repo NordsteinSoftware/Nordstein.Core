@@ -1,6 +1,7 @@
 using AwesomeAssertions;
 using Autofac;
 using Microsoft.Extensions.DependencyInjection;
+using Nordstein.Core.Common.Tenancy;
 using Nordstein.Core.Domain.Events;
 using Nordstein.Core.Testing;
 
@@ -61,5 +62,42 @@ public sealed class EntityEventServiceTests : BaseTest<Module>
         container.Dispose();
 
         reader.Completion.IsCompleted.Should().BeTrue();
+    }
+
+    [TestMethod]
+    public async Task Notify_InOneTenantScope_ReachesThatTenantsSubscribersOnly()
+    {
+        ILifetimeScope container = GetServices().GetRequiredService<ILifetimeScope>();
+        using ILifetimeScope north = container.BeginTenantScope(_ => { });
+        using ILifetimeScope south = container.BeginTenantScope(_ => { });
+        using ILifetimeScope northWork = north.BeginLifetimeScope();
+        using var cancellation = new CancellationTokenSource();
+        var inNorth = north.Resolve<IEntityEventService>().Subscribe(cancellation.Token);
+        var inSouth = south.Resolve<IEntityEventService>().Subscribe(cancellation.Token);
+        var inTheContainer = container.Resolve<IEntityEventService>().Subscribe(cancellation.Token);
+        var change = new EntityChangedEvent(Guid.NewGuid(), typeof(ITestEntity), EntityChangeType.Added);
+
+        // From a unit of work of the north: it shares the north's service.
+        northWork.Resolve<IEntityEventService>().Notify(change);
+
+        (await inNorth.ReadAsync(CancellationToken)).Should().Be(change);
+        inSouth.TryRead(out _).Should().BeFalse();
+        inTheContainer.TryRead(out _).Should().BeFalse();
+    }
+
+    [TestMethod]
+    public void Dispose_OfATenantScope_CompletesThatTenantsReadersOnly()
+    {
+        ILifetimeScope container = GetServices().GetRequiredService<ILifetimeScope>();
+        ILifetimeScope north = container.BeginTenantScope(_ => { });
+        using ILifetimeScope south = container.BeginTenantScope(_ => { });
+        using var cancellation = new CancellationTokenSource();
+        var inNorth = north.Resolve<IEntityEventService>().Subscribe(cancellation.Token);
+        var inSouth = south.Resolve<IEntityEventService>().Subscribe(cancellation.Token);
+
+        north.Dispose();
+
+        inNorth.Completion.IsCompleted.Should().BeTrue();
+        inSouth.Completion.IsCompleted.Should().BeFalse();
     }
 }

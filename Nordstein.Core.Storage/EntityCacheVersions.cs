@@ -5,9 +5,9 @@ using Nordstein.Core.Domain;
 namespace Nordstein.Core.Storage;
 
 /// <summary>
-/// Process-wide invalidation registry for <see cref="IEntityCache{TDomainEntity}"/>, one per domain
-/// entity type. Registered as a <b>singleton</b> — unlike the caches themselves, which are
-/// per-lifetime-scope.
+/// Invalidation registry for <see cref="IEntityCache{TDomainEntity}"/>, one per domain entity type
+/// and tenant. Registered <b>per tenant</b> (<c>InstancePerTenant</c>: one for the whole container
+/// where no tenant scope is begun) — unlike the caches themselves, which are per-lifetime-scope.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -26,7 +26,9 @@ namespace Nordstein.Core.Storage;
 /// <para>
 /// This registry closes that gap without reintroducing the lifetime bug: cached <i>instances</i>
 /// stay scope-local, while the <i>validity</i> of every entry is decided by a counter shared across
-/// all scopes. A write bumps the counter; every scope's copy of that entry is stale on its next read.
+/// all scopes of the tenant. A write bumps the counter; every scope's copy of that entry is stale on
+/// its next read. A tenant has a database of its own, so the counters of two tenants are separate:
+/// a write of one tenant leaves the cached rows of another alone.
 /// </para>
 /// </remarks>
 [UsedImplicitly]

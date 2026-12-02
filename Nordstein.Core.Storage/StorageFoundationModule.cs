@@ -1,6 +1,7 @@
 using System.Reflection;
 using Autofac;
 using Microsoft.EntityFrameworkCore;
+using Nordstein.Core.Common.Tenancy;
 using Nordstein.Core.Domain;
 using Nordstein.Core.Storage.Internal;
 
@@ -145,14 +146,16 @@ public sealed class StorageFoundationModule<TContext> : Autofac.Module
             // opt-in in-memory cache for slow-changing reference data
             if (storedEntityType.GetCustomAttribute<CacheableAttribute>() != null)
             {
-                // The invalidation registry is a singleton; the cache that consults it is NOT.
-                // Cached domain entities hold the repository they were materialized from, which
-                // closes over its resolving lifetime scope — caching them in the root container
-                // would hand out entities bound to a disposed request scope. Keeping the entries
-                // scope-local and the *versions* process-wide gives cross-scope write-through
-                // invalidation without reintroducing that. See EntityCacheVersions.
+                // The invalidation registry is shared by every scope of one tenant; the cache that
+                // consults it is NOT shared. Cached domain entities hold the repository they were
+                // materialized from, which closes over its resolving lifetime scope — caching them
+                // in the root container would hand out entities bound to a disposed request scope.
+                // Keeping the entries scope-local and the *versions* tenant-wide gives cross-scope
+                // write-through invalidation without reintroducing that. One registry per tenant,
+                // not per process: a tenant has a database of its own, so a write of one tenant
+                // says nothing about the rows of another (ADR 0010). See EntityCacheVersions.
                 Type versionsType = typeof(EntityCacheVersions<>).MakeGenericType(domainEntityType);
-                builder.RegisterType(versionsType).AsSelf().SingleInstance();
+                builder.RegisterType(versionsType).AsSelf().InstancePerTenant();
 
                 Type cacheImpl = typeof(EntityCache<>).MakeGenericType(domainEntityType);
                 Type cacheInterface = typeof(IEntityCache<>).MakeGenericType(domainEntityType);

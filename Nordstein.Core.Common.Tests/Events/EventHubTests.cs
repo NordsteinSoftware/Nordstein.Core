@@ -5,6 +5,7 @@ using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Nordstein.Core.Common.DependencyInjection;
 using Nordstein.Core.Common.Events;
+using Nordstein.Core.Common.Tenancy;
 using Nordstein.Core.Common.Tests.Events.Internal;
 using Nordstein.Core.Common.Time;
 using Nordstein.Core.Testing;
@@ -573,6 +574,25 @@ public sealed class EventHubTests : BaseTest<Module>
             Func<Task> completion = () => Bounded(subscription.Events.Completion);
             await completion.Should().NotThrowAsync("disposing the hub completes a subscription normally");
         }
+    }
+
+    [TestMethod]
+    public void Hubs_OfTwoTenantScopes_AreSeparateAndSharedByEachTenantsUnitsOfWork()
+    {
+        ILifetimeScope container = GetServices(builder => builder.RegisterInstance(Clock(() => Start)).As<IClock>())
+            .GetRequiredService<ILifetimeScope>();
+        using ILifetimeScope north = container.BeginTenantScope(_ => { });
+        using ILifetimeScope south = container.BeginTenantScope(_ => { });
+        using ILifetimeScope northWork = north.BeginLifetimeScope();
+        using IEventSubscription<SampleEvent> inNorth = north.Resolve<IEventHub<SampleEvent>>().Subscribe(_ => true);
+        using IEventSubscription<SampleEvent> inSouth = south.Resolve<IEventHub<SampleEvent>>().Subscribe(_ => true);
+        using IEventSubscription<SampleEvent> inTheContainer = container.Resolve<IEventHub<SampleEvent>>().Subscribe(_ => true);
+
+        northWork.Resolve<IEventHub<SampleEvent>>().Publish(new SampleEvent("a", 1));
+
+        Drain(inNorth).Should().ContainSingle();
+        Drain(inSouth).Should().BeEmpty();
+        Drain(inTheContainer).Should().BeEmpty();
     }
 
     [TestMethod]
