@@ -2,7 +2,8 @@
 
 Reusable domain foundations for Nordstein applications.
 
-- Domain object and entity contracts
+- Domain object and entity contracts; every entity carries a time-ordered id, its timestamps, a row
+  version (the optimistic-concurrency token) and the ids of its creator and last writer
 - Repository, archive, and transaction contracts
 - Domain entity and test-data generator base classes
 - Paging records, the opaque keyset cursor codec (`OpaqueCursor`) and persistence exceptions
