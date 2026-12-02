@@ -204,3 +204,8 @@ manual wiring. A custom repository pair is added only for N:M or non-trivial que
 authoritative walkthrough (with the product's own reference implementations) lives in the
 consuming product's docs; the machinery it rides on is all here and in
 [`storage.md`](storage.md).
+
+A product that is composed of business modules hands the assemblies over per module: each module's
+declaration calls `UseDomain(...)` and `UseStorage(...)` instead of the product registering
+`Nordstein.Core.Domain.Module` and an assembly on `StorageFoundationModule<TContext>` itself. The
+five files stay the same — see [`modules.md`](modules.md).

@@ -15,13 +15,13 @@ namespace Nordstein.Core.Common.Modules;
 public interface IBusinessModuleBuilder
 {
     /// <summary>
-    /// The module that is being declared. Never null.
+    /// The key and the dependencies of the module that is being declared. Never null.
     /// </summary>
-    BusinessModuleDescriptor Module { get; }
+    BusinessModuleDescriptor Descriptor { get; }
 
     /// <summary>
     /// The builder of the container the module is registered in, for the module's own services and
     /// for the extension methods of the Core packages. Never null.
     /// </summary>
-    ContainerBuilder Container { get; }
+    ContainerBuilder ContainerBuilder { get; }
 }

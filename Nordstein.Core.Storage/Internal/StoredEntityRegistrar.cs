@@ -5,8 +5,8 @@ using Nordstein.Core.Common.Tenancy;
 namespace Nordstein.Core.Storage.Internal;
 
 /// <summary>
-/// Discovers the stored entities of one storage assembly and registers each with its
-/// configuration, its repository and, where it is cacheable, its cache.
+/// Discovers the stored entities among the types of one storage assembly and registers each
+/// with its configuration, its repository and, where it is cacheable, its cache.
 /// </summary>
 /// <remarks>
 /// A stored entity is registered once per container. Asked again by the same owner (the product,
@@ -18,14 +18,17 @@ internal sealed class StoredEntityRegistrar
 {
     private const string OwnersKey = "Nordstein.Core.Storage.StoredEntityOwners";
 
-    private readonly Type[] assemblyTypes;
+    private readonly IReadOnlyCollection<Type> assemblyTypes;
     private readonly IReadOnlyCollection<Type> additionalEntities;
     private readonly string? moduleKey;
 
     /// <summary>
-    /// Creates the registrar of one storage assembly.
+    /// Creates the registrar of the types of one storage assembly.
     /// </summary>
-    /// <param name="storageAssembly">The assembly that holds the stored entities and their parts.</param>
+    /// <param name="assemblyTypes">
+    /// Every type of the assembly that holds the stored entities, their configurations and their
+    /// repositories.
+    /// </param>
     /// <param name="additionalEntities">
     /// Storage-only entities that carry no id and are therefore not discovered.
     /// </param>
@@ -33,9 +36,12 @@ internal sealed class StoredEntityRegistrar
     /// The key of the business module that owns the assembly's entities, or null when the product
     /// owns them outside every business module.
     /// </param>
-    public StoredEntityRegistrar(Assembly storageAssembly, IReadOnlyCollection<Type> additionalEntities, string? moduleKey)
+    public StoredEntityRegistrar(
+        IReadOnlyCollection<Type> assemblyTypes,
+        IReadOnlyCollection<Type> additionalEntities,
+        string? moduleKey)
     {
-        assemblyTypes = storageAssembly.GetTypes();
+        this.assemblyTypes = assemblyTypes;
         this.additionalEntities = additionalEntities;
         this.moduleKey = moduleKey;
     }
@@ -76,15 +82,27 @@ internal sealed class StoredEntityRegistrar
 
     private static Dictionary<Type, string?> OwnersOf(ContainerBuilder builder)
     {
-        if (builder.Properties.TryGetValue(OwnersKey, out object? stored) && stored is Dictionary<Type, string?> owners)
+        Dictionary<Type, string?> owners = [];
+        if (builder.Properties.TryGetValue(OwnersKey, out object? stored) && stored is Owners known)
         {
-            return owners;
+            if (ReferenceEquals(known.Properties, builder.Properties))
+            {
+                return known.ByType;
+            }
+
+            // The builder of a child scope reads the properties of the container it is begun in.
+            // What the container registered counts in the scope too, but what the scope adds must
+            // not count for its siblings: continue on a copy.
+            owners = new Dictionary<Type, string?>(known.ByType);
         }
 
-        owners = [];
-        builder.Properties[OwnersKey] = owners;
+        builder.Properties[OwnersKey] = new Owners(builder.Properties, owners);
         return owners;
     }
+
+    // Who owns which stored entity, together with the properties it was recorded in: that tells
+    // a builder's own record from one it inherited.
+    private sealed record Owners(IDictionary<string, object?> Properties, Dictionary<Type, string?> ByType);
 
     private static string Describe(string? owner)
         => owner is null ? "the product, outside every business module" : $"the business module '{owner}'";

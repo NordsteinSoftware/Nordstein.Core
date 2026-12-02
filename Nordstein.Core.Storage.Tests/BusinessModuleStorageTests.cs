@@ -178,6 +178,67 @@ public sealed class BusinessModuleStorageTests
         act.Should().Throw<InvalidOperationException>().WithMessage("*ModularDbContext*TestDbContext*one context*");
     }
 
+    [TestMethod]
+    public void Foundation_RegisteredInTheCallbacksOfTwoSiblingScopes_WorksInEach()
+    {
+        using IContainer container = Build(_ => { });
+        using ILifetimeScope first = container.BeginLifetimeScope(builder =>
+            builder.RegisterModule(new StorageFoundationModule<ModularDbContext>(typeof(Module).Assembly)));
+        using ILifetimeScope second = container.BeginLifetimeScope(builder =>
+            builder.RegisterModule(new StorageFoundationModule<ModularDbContext>(typeof(Module).Assembly)));
+
+        first.Resolve<IEnumerable<IRepository<ITestThing>>>().Should().ContainSingle();
+        second.Resolve<IEnumerable<IRepository<ITestThing>>>().Should().ContainSingle();
+        container.IsRegistered<IRepository<ITestThing>>().Should().BeFalse();
+    }
+
+    [TestMethod]
+    public void Foundation_RegisteredAgainInChildScopesOfAContainerThatHasIt_AddsNothingTwice()
+    {
+        using IContainer container = Build(builder =>
+            builder.RegisterModule(new StorageFoundationModule<ModularDbContext>(typeof(Module).Assembly)));
+        using ILifetimeScope first = container.BeginLifetimeScope(builder =>
+            builder.RegisterModule(new StorageFoundationModule<ModularDbContext>(typeof(Module).Assembly)));
+        using ILifetimeScope second = container.BeginLifetimeScope(builder =>
+            builder.RegisterModule(new StorageFoundationModule<ModularDbContext>(typeof(Module).Assembly)));
+
+        first.Resolve<IEnumerable<IRepository<ITestThing>>>().Should().ContainSingle();
+        second.Resolve<IEnumerable<IRepository<ITestThing>>>().Should().ContainSingle();
+        second.Resolve<IEnumerable<ITransaction>>().Should().ContainSingle();
+    }
+
+    [TestMethod]
+    public void Foundation_OfAnAssemblyInTwoSiblingScopesBelowAFoundationWithoutEntities_WorksInEach()
+    {
+        // What the first scope registers must not count as registered for its sibling.
+        using IContainer container = Build(builder =>
+            builder.RegisterModule(new StorageFoundationModule<ModularDbContext>()));
+        using ILifetimeScope first = container.BeginLifetimeScope(builder =>
+            builder.RegisterModule(new StorageFoundationModule<ModularDbContext>(typeof(Module).Assembly)));
+        using ILifetimeScope second = container.BeginLifetimeScope(builder =>
+            builder.RegisterModule(new StorageFoundationModule<ModularDbContext>(typeof(Module).Assembly)));
+
+        first.Resolve<IEnumerable<IRepository<ITestThing>>>().Should().ContainSingle();
+        second.Resolve<IEnumerable<IRepository<ITestThing>>>().Should().ContainSingle();
+    }
+
+    [TestMethod]
+    public void Foundation_AddingAnEntityInTwoSiblingScopesOfAContainerThatHasTheAssembly_AddsItInEach()
+    {
+        // The container's record of what is registered must not be changed by a child scope:
+        // the sibling would take the first scope's entity for registered and leave it out.
+        using IContainer container = Build(builder =>
+            builder.RegisterModule(new StorageFoundationModule<ModularDbContext>(typeof(Module).Assembly)));
+        using ILifetimeScope first = container.BeginLifetimeScope(builder => builder.RegisterModule(
+            new StorageFoundationModule<ModularDbContext>(typeof(Module).Assembly, typeof(TestJoinRow))));
+        using ILifetimeScope second = container.BeginLifetimeScope(builder => builder.RegisterModule(
+            new StorageFoundationModule<ModularDbContext>(typeof(Module).Assembly, typeof(TestJoinRow))));
+
+        first.Resolve<IEnumerable<IModelConfiguration>>().OfType<TestJoinRowConfiguration>().Should().ContainSingle();
+        second.Resolve<IEnumerable<IModelConfiguration>>().OfType<TestJoinRowConfiguration>().Should().ContainSingle();
+        container.Resolve<IEnumerable<IModelConfiguration>>().OfType<TestJoinRowConfiguration>().Should().BeEmpty();
+    }
+
     private static IContainer Build(Action<ContainerBuilder> configure)
     {
         var builder = new ContainerBuilder();

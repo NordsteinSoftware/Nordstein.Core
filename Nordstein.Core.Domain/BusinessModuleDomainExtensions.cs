@@ -29,7 +29,7 @@ public static class BusinessModuleDomainExtensions
     public static IBusinessModuleBuilder UseDomain(this IBusinessModuleBuilder module, params Assembly[] domainAssemblies)
     {
         ArgumentNullException.ThrowIfNull(module);
-        module.Container.RegisterModule(new Module(domainAssemblies));
+        module.ContainerBuilder.RegisterModule(new Module(domainAssemblies));
         return module;
     }
 }

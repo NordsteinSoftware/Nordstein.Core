@@ -9,6 +9,7 @@ using Nordstein.Core.Common.Time;
 using Nordstein.Core.Domain;
 using Nordstein.Core.Domain.Events;
 using Nordstein.Core.Domain.Exceptions;
+using Nordstein.Core.Storage.Internal;
 using Nordstein.Core.Testing;
 using Nordstein.Core.Testing.Time;
 
@@ -251,6 +252,18 @@ public sealed class StorageEdgePathTests : BaseTest<Module>
         Action act = () => BuildStorage(new StorageFoundationModule<TestDbContext>(typeof(Module).Assembly, typeof(TestUnconfiguredRow))).Dispose();
 
         act.Should().Throw<InvalidOperationException>().WithMessage("No configuration type found for entity type TestUnconfiguredRow");
+    }
+
+    [TestMethod]
+    public void Discovery_OfAStoredEntityWithADomainTypeButNoRepository_IsRefused()
+    {
+        // Every stored entity of this assembly has its repository, and one without would break
+        // every other test's container: the registrar gets the types of an assembly that lacks it.
+        var registrar = new StoredEntityRegistrar([typeof(TestThingEntity), typeof(TestThingConfiguration)], [], moduleKey: null);
+
+        Action act = () => registrar.Register(new ContainerBuilder());
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("No repository type found for entity type TestThingEntity");
     }
 
     private static ITestCachedThing NewCachedThing(string name)

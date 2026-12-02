@@ -230,6 +230,26 @@ public sealed class ModuleBoundaryPolicyTests
     }
 
     [TestMethod]
+    public void TypeWithoutAClrTypeThatRefersToItself_BelongsToNoModuleAndIsAccepted()
+    {
+        IModel model = Build(Modules(), builder =>
+        {
+            builder.Entity<PartyRow>();
+            builder.SharedTypeEntity<Dictionary<string, object>>("Node", node =>
+            {
+                node.Property<Guid>("Id");
+                node.Property<Guid?>("ParentId");
+                node.HasKey("Id");
+                node.HasOne("Node", null).WithMany().HasForeignKey("ParentId");
+            });
+        });
+
+        IEntityType node = model.GetEntityTypes().Single(type => type.HasSharedClrType);
+        node.GetSchema().Should().BeNull();
+        node.GetForeignKeys().Should().ContainSingle();
+    }
+
+    [TestMethod]
     public void Membership_OfATypeTheModuleDidNotList_FollowsTheModulesStorageAssembly()
     {
         ModuleStorage[] modules = [new ModuleStorage("fixtures", typeof(LooseRow).Assembly, [])];
@@ -256,6 +276,57 @@ public sealed class ModuleBoundaryPolicyTests
 
         model.FindEntityType(typeof(PartyRow))?.GetSchema().Should().Be("parties");
         model.FindEntityType(typeof(LooseRow))?.GetSchema().Should().Be("fixtures");
+    }
+
+    [TestMethod]
+    public void Membership_OfAnOwnedType_IsTheOwnersModuleWhereverTheTypeIsDeclared()
+    {
+        // The value type is declared in the storage assembly of one module and owned by a row of
+        // another: it is stored in the owner's table, so it belongs to the owner's module.
+        ModuleStorage[] modules =
+        [
+            new ModuleStorage("fixtures", typeof(DeliveryValue).Assembly, []),
+            new ModuleStorage("sales", null, [typeof(ParcelRow)]),
+        ];
+
+        IModel model = Build(modules, builder =>
+            builder.Entity<ParcelRow>(parcel =>
+            {
+                parcel.Ignore(row => row.Notes);
+                parcel.OwnsOne(row => row.Delivery);
+            }));
+
+        model.GetEntityTypes().Single(type => type.ClrType == typeof(DeliveryValue)).GetSchema().Should().Be("sales");
+    }
+
+    [TestMethod]
+    public void Membership_OfADerivedTypeTheModuleDidNotList_IsItsBaseTypesModule()
+    {
+        ModuleStorage[] modules = [new ModuleStorage("sales", null, [typeof(OrderRow), typeof(OrderLineRow)])];
+
+        IModel model = Build(modules, builder =>
+        {
+            builder.Entity<OrderLineRow>().HasOne(line => line.Order).WithMany().HasForeignKey(line => line.OrderId);
+            builder.Entity<RushOrderRow>().HasBaseType<OrderRow>()
+                .HasOne<OrderLineRow>().WithMany().HasForeignKey(rush => rush.FirstLineId);
+        });
+
+        model.FindEntityType(typeof(RushOrderRow))?.GetDeclaredForeignKeys().Should().ContainSingle();
+    }
+
+    [TestMethod]
+    public void Hierarchy_ThatCrossesAModuleBoundary_IsRefused()
+    {
+        ModuleStorage[] modules =
+        [
+            new ModuleStorage("sales", null, [typeof(OrderRow)]),
+            new ModuleStorage("archive", null, [typeof(ArchivedOrderRow)]),
+        ];
+
+        Action act = () => Build(modules, builder => builder.Entity<ArchivedOrderRow>().HasBaseType<OrderRow>());
+
+        act.Should().Throw<InvalidOperationException>()
+            .WithMessage("*ArchivedOrderRow*business module 'archive'*derives from OrderRow*business module 'sales'*");
     }
 
     [TestMethod]
@@ -371,6 +442,8 @@ internal class OrderRow
 internal sealed class RushOrderRow : OrderRow
 {
     public int Hours { get; set; }
+
+    public Guid? FirstLineId { get; set; }
 }
 
 internal sealed class ArchivedOrderRow : OrderRow

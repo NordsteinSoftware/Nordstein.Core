@@ -1,4 +1,5 @@
 using Autofac;
+using Autofac.Core.Lifetime;
 using Nordstein.Core.Common.Modules.Internal;
 
 namespace Nordstein.Core.Common.Modules;
@@ -17,14 +18,14 @@ namespace Nordstein.Core.Common.Modules;
 /// <para>
 /// Building the container fails with <see cref="InvalidOperationException"/> when two modules
 /// have the same key, when a module depends on a key nobody declares, or when modules depend on
-/// each other in a cycle. Register a business module on the container's builder, not in the
-/// configuration callback of a child scope: the catalogue is one for the process.
+/// each other in a cycle. Register a business module on the container's builder: declared in the
+/// configuration callback of a child scope it is refused with
+/// <see cref="InvalidOperationException"/> when that scope is begun, because the catalogue is one
+/// for the process.
 /// </para>
 /// </remarks>
 public abstract class BusinessModule : Autofac.Module
 {
-    private const string ValidationRegisteredKey = "Nordstein.Core.Common.Modules.ValidationRegistered";
-
     /// <summary>
     /// Names the module.
     /// </summary>
@@ -58,22 +59,17 @@ public abstract class BusinessModule : Autofac.Module
         base.Load(builder);
         builder.RegisterBusinessModuleCatalog();
         builder.RegisterInstance(Descriptor);
-        if (!builder.Properties.ContainsKey(ValidationRegisteredKey))
-        {
-            builder.Properties[ValidationRegisteredKey] = true;
 
-            // Refuse a wrong set of modules when the container is built, not when the catalogue is
-            // first asked: a product must not start and fail later.
-            builder.RegisterBuildCallback(scope =>
-                _ = scope.Resolve<IEnumerable<BusinessModuleDescriptor>>().InDependencyOrder());
-        }
-
+        // Refuse a wrong set of modules when the container is built, not when the catalogue is
+        // first asked: a product must not start and fail later. One check per module is the simple
+        // way to have at least one; they all read the same set.
+        builder.RegisterBuildCallback(RequireAValidSetOfModules);
         Declare(new BusinessModuleBuilder(Descriptor, builder));
     }
 
     /// <summary>
     /// Declares what the module brings: its own services on
-    /// <see cref="IBusinessModuleBuilder.Container"/>, and its domain and storage model through
+    /// <see cref="IBusinessModuleBuilder.ContainerBuilder"/>, and its domain and storage model through
     /// the extension methods of the Core packages.
     /// </summary>
     /// <remarks>
@@ -82,4 +78,17 @@ public abstract class BusinessModule : Autofac.Module
     /// </remarks>
     /// <param name="module">The declaration of this module.</param>
     protected abstract void Declare(IBusinessModuleBuilder module);
+
+    private void RequireAValidSetOfModules(ILifetimeScope scope)
+    {
+        if (!LifetimeScope.RootTag.Equals(scope.Tag))
+        {
+            throw new InvalidOperationException(
+                $"The business module '{Descriptor.Key}' is declared in the configuration of a child scope. " +
+                "Register a business module on the builder of the container: the catalogue of modules is one " +
+                "for the process.");
+        }
+
+        _ = scope.Resolve<IEnumerable<BusinessModuleDescriptor>>().InDependencyOrder();
+    }
 }

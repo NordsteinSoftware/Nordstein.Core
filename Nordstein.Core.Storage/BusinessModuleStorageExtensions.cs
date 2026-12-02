@@ -27,10 +27,12 @@ public static class BusinessModuleStorageExtensions
     /// What is declared here is held to two rules when the model is built. The module's tables and
     /// views live in the database schema named by the module's key: a mapping leaves the schema
     /// out, and one that names another schema is refused. And no foreign key joins a type of the
-    /// module with a type outside it: a record of another module is referred to by its id. A
-    /// mapped type belongs to the module when it is a stored entity found here, when it is declared
-    /// in <paramref name="storageAssembly"/>, when a type of the module owns it, or when it is the
-    /// join table of a relation between two types of the module.
+    /// module with a type outside it, and no type derives from a type outside it: a record of
+    /// another module is referred to by its id. A mapped type belongs to the module when a type
+    /// of the module owns it (wherever the owned type is declared), when it is a stored entity
+    /// found here, when it is declared in <paramref name="storageAssembly"/>, when it derives
+    /// from a type of the module, or when it is the join table of a relation between two types of
+    /// the module.
     /// </para>
     /// <para>
     /// A module with several storage assemblies calls this once for each.
@@ -57,9 +59,9 @@ public static class BusinessModuleStorageExtensions
     {
         ArgumentNullException.ThrowIfNull(module);
         ArgumentNullException.ThrowIfNull(storageAssembly);
-        var registrar = new StoredEntityRegistrar(storageAssembly, additionalEntities ?? [], module.Module.Key);
-        IReadOnlyCollection<Type> storedEntityTypes = registrar.Register(module.Container);
-        module.Container.RegisterInstance(new ModuleStorage(module.Module.Key, storageAssembly, storedEntityTypes));
+        var registrar = new StoredEntityRegistrar(storageAssembly.GetTypes(), additionalEntities ?? [], module.Descriptor.Key);
+        IReadOnlyCollection<Type> storedEntityTypes = registrar.Register(module.ContainerBuilder);
+        module.ContainerBuilder.RegisterInstance(new ModuleStorage(module.Descriptor.Key, storageAssembly, storedEntityTypes));
         return module;
     }
 }

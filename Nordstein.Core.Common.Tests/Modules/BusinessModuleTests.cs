@@ -284,6 +284,28 @@ public sealed class BusinessModuleTests : BaseTest<Module>
         act.Should().Throw<ArgumentException>().WithParameterName("key");
     }
 
+    [TestMethod]
+    public void Module_DeclaredInTheCallbackOfAChildScope_IsRefused()
+    {
+        ILifetimeScope container = GetServices(builder => builder.RegisterModule(new PlainModule("parties")))
+            .GetRequiredService<ILifetimeScope>();
+
+        Action act = () => container.BeginLifetimeScope(builder => builder.RegisterModule(new PlainModule("sales"))).Dispose();
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("*sales*builder of the container*");
+        container.Resolve<IBusinessModuleCatalog>().Modules.Select(module => module.Key).Should().Equal("parties");
+    }
+
+    [TestMethod]
+    public void Module_DeclaredInTheCallbackOfAChildScopeOfAContainerWithoutModules_IsRefusedToo()
+    {
+        ILifetimeScope container = GetServices().GetRequiredService<ILifetimeScope>();
+
+        Action act = () => container.BeginLifetimeScope(builder => builder.RegisterModule(new PlainModule("sales"))).Dispose();
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("*sales*builder of the container*");
+    }
+
     private sealed class PlainModule : BusinessModule
     {
         public PlainModule(string key, params string[] dependsOn)
@@ -307,8 +329,8 @@ public sealed class BusinessModuleTests : BaseTest<Module>
 
         protected override void Declare(IBusinessModuleBuilder module)
         {
-            Seen = module.Module;
-            module.Container.RegisterInstance(new Greeting($"declared by {module.Module.Key}"));
+            Seen = module.Descriptor;
+            module.ContainerBuilder.RegisterInstance(new Greeting($"declared by {module.Descriptor.Key}"));
         }
     }
 

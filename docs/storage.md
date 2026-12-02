@@ -14,7 +14,7 @@ PostgreSQL.
 
 | Type | Role |
 |------|------|
-| `NordsteinDbContext` | Abstract `DbContext` base. Applies every registered `IModelConfiguration` and enforces the `RowVersion` optimistic-concurrency-token convention. Each product derives a concrete context from it. |
+| `NordsteinDbContext` | Abstract `DbContext` base. Applies every registered `IModelConfiguration`, enforces the `RowVersion` optimistic-concurrency-token convention and, in a product with business modules, the schema per module and the ban on foreign keys across modules. Each product derives a concrete context from it. |
 | `Entity` | Base record for stored entities: `Id`, `CreatedAt`, `UpdatedAt` + validation (set and ordered; the not-in-the-future check needs a clock and lives on the domain entity), and the three members the repository stamps: `RowVersion`, `CreatedBy`, `UpdatedBy`. |
 | `IEntity`, `IArchivableEntity`, `IEntityAdapter`, `StoredDomainEntityAttribute`, `EntityExtensions` | Stored-entity contracts and the stored↔domain association the discovery reads. |
 | `IMapper<TDomain,TStored>` | Bidirectional map between a domain entity and its stored form. One per entity, product-supplied. |
@@ -25,7 +25,8 @@ PostgreSQL.
 | `AbstractEntityConfiguration<T>`, `IModelConfiguration` | The per-entity EF configuration seam applied by `NordsteinDbContext`. |
 | `LikePattern`, `ArchivableQueryExtensions.ExcludeArchived` | Query helpers. |
 | `IRequestTimingSource`, `RequestTimingOptionsExtensions.AddRequestTimings` | Opt-in command timing into the unit of work's `IRequestTimings` — see [Request timings](#request-timings). |
-| `StorageFoundationModule<TContext>` | Autofac module that wires the seam above and discovers a product assembly's entities, configurations, repositories and caches. |
+| `StorageFoundationModule<TContext>` | Autofac module that wires the seam above and discovers a product assembly's entities, configurations, repositories and caches. Without an assembly it wires the seam alone, for a product whose entities come from business modules. |
+| `BusinessModuleStorageExtensions.UseStorage` | The storage part of a business module's declaration: discovers the module's storage assembly and puts its tables under the schema and boundary rules — see [`modules.md`](modules.md). |
 
 ## Architecture
 
@@ -91,6 +92,13 @@ builder.Register<DbContextOptions<StorageDbContext>>(ct =>
 `IModelConfiguration`), its `AbstractRepository<,>` (as every interface it implements) and, when the
 entity is `[Cacheable]`, its `IEntityCache<>` and per-tenant `EntityCacheVersions<>`. A product service
 that needs the concrete context registers its own `Func<StorageDbContext>` the same way.
+
+A product that is composed of business modules registers the foundation once, without an assembly
+(`new StorageFoundationModule<StorageDbContext>()`), and each module brings its storage assembly with
+`UseStorage` in its declaration. The model is then held to two rules when it is built: a module's tables
+and views live in the schema named by the module's key, and no foreign key crosses a module's boundary
+([`modules.md`](modules.md)). The foundation is registered for one context type per container; a second
+type is refused, and a second registration for the same type adds nothing twice.
 
 A deployment that serves several tenants, each with its own database, registers
 `DbContextOptions<TContext>` in each tenant scope instead of in the container

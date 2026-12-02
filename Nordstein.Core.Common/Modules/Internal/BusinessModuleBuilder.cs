@@ -8,19 +8,19 @@ namespace Nordstein.Core.Common.Modules.Internal;
 internal sealed class BusinessModuleBuilder : IBusinessModuleBuilder
 {
     /// <summary>
-    /// Creates the declaration of <paramref name="module"/> on <paramref name="container"/>.
+    /// Creates the declaration of <paramref name="descriptor"/> on <paramref name="containerBuilder"/>.
     /// </summary>
-    /// <param name="module">The module that is being declared.</param>
-    /// <param name="container">The builder of the container the module is registered in.</param>
-    public BusinessModuleBuilder(BusinessModuleDescriptor module, ContainerBuilder container)
+    /// <param name="descriptor">The module that is being declared.</param>
+    /// <param name="containerBuilder">The builder of the container the module is registered in.</param>
+    public BusinessModuleBuilder(BusinessModuleDescriptor descriptor, ContainerBuilder containerBuilder)
     {
-        Module = module;
-        Container = container;
+        Descriptor = descriptor;
+        ContainerBuilder = containerBuilder;
     }
 
     /// <inheritdoc />
-    public BusinessModuleDescriptor Module { get; }
+    public BusinessModuleDescriptor Descriptor { get; }
 
     /// <inheritdoc />
-    public ContainerBuilder Container { get; }
+    public ContainerBuilder ContainerBuilder { get; }
 }

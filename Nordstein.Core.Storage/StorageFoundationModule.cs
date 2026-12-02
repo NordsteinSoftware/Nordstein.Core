@@ -21,8 +21,15 @@ namespace Nordstein.Core.Storage;
 /// <item>each discovered stored entity with its <see cref="AbstractEntityConfiguration{TEntity}"/>
 /// (as <see cref="IModelConfiguration"/>), its <see cref="AbstractRepository{TDomainEntity,TStoredEntity}"/>
 /// (as every interface it implements), and — for entities marked <see cref="CacheableAttribute"/> —
-/// its <see cref="IEntityCache{TDomainEntity}"/> and singleton <see cref="EntityCacheVersions{TDomainEntity}"/>.</item>
+/// its <see cref="IEntityCache{TDomainEntity}"/> and per-tenant <see cref="EntityCacheVersions{TDomainEntity}"/>.</item>
 /// </list>
+/// <para>
+/// One container has one foundation, for one context type. Registered again for the same
+/// <typeparamref name="TContext"/> it adds only the stored entities that are not registered yet;
+/// registered for another context type it throws. A product that is composed of business modules
+/// registers it once without an assembly, and each module brings its storage assembly with
+/// <see cref="BusinessModuleStorageExtensions.UseStorage"/>.
+/// </para>
 /// <para>
 /// The product still owns everything provider-specific: the concrete <typeparamref name="TContext"/>,
 /// its <c>DbContextOptions&lt;TContext&gt;</c> registration (the provider/connection choice), its
@@ -88,14 +95,14 @@ public sealed class StorageFoundationModule<TContext> : Autofac.Module
         else if (!Equals(registeredContext, typeof(TContext)))
         {
             throw new InvalidOperationException(
-                $"The storage foundation is registered for {(registeredContext as Type)?.Name} already and cannot " +
-                $"be registered for {typeof(TContext).Name} too. A product has one context: it holds the model " +
+                $"The storage foundation is registered for {registeredContext} already and cannot be registered " +
+                $"for {typeof(TContext)} too. A product has one context: it holds the model " +
                 "of every business module, so that one transaction can span them.");
         }
 
         if (productAssembly is not null)
         {
-            _ = new StoredEntityRegistrar(productAssembly, additionalEntities, moduleKey: null).Register(builder);
+            _ = new StoredEntityRegistrar(productAssembly.GetTypes(), additionalEntities, moduleKey: null).Register(builder);
         }
     }
 

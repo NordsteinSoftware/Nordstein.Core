@@ -7,6 +7,7 @@ Product-agnostic building blocks shared across Nordstein applications.
 | `Time` | `IClock` / `SystemClock` — the seam that makes time-dependent logic testable; `TruncateToMicroseconds` (UTC, the precision `timestamptz` keeps); `ShiftedTimeProvider` — a `TimeProvider` and `IClock` reading an inner provider plus a fixed offset (a demo host's fixed "today") |
 | `Actors` | `IActorContext` / `Actor` / `ActorKind` — who acts in the current unit of work; the system actor unless the product registers its own. The repositories record it as the author of every write — see [`docs/actors.md`](../docs/actors.md) |
 | `Tenancy` | `InstancePerTenant()` / `BeginTenantScope()` — one instance per tenant of a deployment that serves several, each with its own database; one per container where no tenant scope is begun, so a product with one tenant changes nothing — see [`docs/tenancy.md`](../docs/tenancy.md) |
+| `Modules` | `BusinessModule` / `IBusinessModuleBuilder` / `IBusinessModuleCatalog` — the one declaration of a business module (a permanent key, the modules it depends on, what it brings) and the catalogue of the declared modules in dependency order; a wrong set of modules stops the boot — see [`docs/modules.md`](../docs/modules.md) |
 | `Random` | `IRandom` / `SeededRandom` — the same seam for randomness |
 | `Async` | `IAsyncLock` / `AsyncLock`, `TaskExtensions` |
 | `Banking` | `IbanExtensions.TryNormalizeIban` — an IBAN as printed to its electronic form, valid only with the ISO 7064 MOD 97-10 check (pure, culture-invariant, never throws) |

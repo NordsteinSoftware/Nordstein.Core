@@ -11,11 +11,12 @@ namespace Nordstein.Core.Storage.Internal;
 /// </summary>
 /// <remarks>
 /// <para>
-/// The module of a mapped type is, in this order: the module that lists its CLR type; the module
-/// whose storage assembly declares its CLR type; the module of its owner, for an owned type; and
-/// for a type without a CLR type of its own (the join table of a many-to-many relation) the
-/// module of the types it joins, when they all belong to one. Every other type belongs to no
-/// module.
+/// The module of a mapped type is: for an owned type, the module of its owner, wherever the owned
+/// type is declared, because it is stored with its owner. Otherwise, in this order: the module
+/// that lists its CLR type; the module whose storage assembly declares its CLR type; the module
+/// of its base type; and for a type without a CLR type of its own (the join table of a
+/// many-to-many relation) the module of the types it joins, when they all belong to one. Every
+/// other type belongs to no module.
 /// </para>
 /// <para>
 /// Does nothing in a product that declares no business module. Holds no state beyond the
@@ -55,8 +56,9 @@ internal sealed class ModuleBoundaryPolicy : IModelPolicy
     /// </summary>
     /// <param name="builder">The builder of the model, after the product's configurations ran.</param>
     /// <exception cref="InvalidOperationException">
-    /// A table or view of a module is mapped to another schema than the module's key, or a foreign
-    /// key joins types that do not belong to the same module.
+    /// A table or view of a module is mapped to another schema than the module's key, a foreign
+    /// key joins types that do not belong to the same module, or a type derives from a type of
+    /// another module.
     /// </exception>
     public void CreateModel(ModelBuilder builder)
     {
@@ -69,6 +71,7 @@ internal sealed class ModuleBoundaryPolicy : IModelPolicy
         IMutableEntityType[] entityTypes = [.. builder.Model.GetEntityTypes()];
         foreach (IMutableEntityType entityType in entityTypes)
         {
+            RequireTheModuleOfTheBaseType(entityType);
             foreach (IMutableForeignKey foreignKey in entityType.GetDeclaredForeignKeys())
             {
                 RequireOneModule(foreignKey);
@@ -81,6 +84,24 @@ internal sealed class ModuleBoundaryPolicy : IModelPolicy
             {
                 PlaceInSchema(entityType, module);
             }
+        }
+    }
+
+    private void RequireTheModuleOfTheBaseType(IMutableEntityType entityType)
+    {
+        if (entityType.BaseType is not { } baseType)
+        {
+            return;
+        }
+
+        string? derived = ModuleOf(entityType);
+        string? inherited = ModuleOf(baseType);
+        if (!string.Equals(derived, inherited, StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException(
+                $"A type hierarchy crosses a module boundary: {entityType.DisplayName()} ({Describe(derived)}) " +
+                $"derives from {baseType.DisplayName()} ({Describe(inherited)}). A stored type and the types " +
+                "derived from it belong to one module.");
         }
     }
 
@@ -111,13 +132,13 @@ internal sealed class ModuleBoundaryPolicy : IModelPolicy
 
         if (entityType.GetTableName() is not null)
         {
-            RequireSchema(entityType, module, entityType.FindAnnotation(RelationalAnnotationNames.Schema)?.Value);
+            RequireSchema(entityType, module, entityType[RelationalAnnotationNames.Schema]);
             entityType.SetSchema(module);
         }
 
         if (entityType.GetViewName() is not null)
         {
-            RequireSchema(entityType, module, entityType.FindAnnotation(RelationalAnnotationNames.ViewSchema)?.Value);
+            RequireSchema(entityType, module, entityType[RelationalAnnotationNames.ViewSchema]);
             entityType.SetViewSchema(module);
         }
     }
@@ -135,9 +156,20 @@ internal sealed class ModuleBoundaryPolicy : IModelPolicy
 
     private string? ModuleOf(IReadOnlyEntityType entityType)
     {
+        // An owned type is stored with its owner, wherever its CLR type is declared.
+        if (entityType.FindOwnership() is { } ownership)
+        {
+            return ModuleOf(ownership.PrincipalEntityType);
+        }
+
         if (DeclaredModuleOf(entityType) is { } declared)
         {
             return declared;
+        }
+
+        if (entityType.BaseType is { } baseType)
+        {
+            return ModuleOf(baseType);
         }
 
         if (!entityType.HasSharedClrType)
@@ -146,34 +178,29 @@ internal sealed class ModuleBoundaryPolicy : IModelPolicy
         }
 
         // A join table has no CLR type of its own: it belongs to the module of what it joins, when
-        // that is one module.
+        // that is one module. Another type without a CLR type counts as outside every module, so
+        // that a type of this kind that refers to itself or to its like ends the search.
         string?[] joined = [.. entityType.GetForeignKeys()
-            .Select(foreignKey => DeclaredModuleOf(foreignKey.PrincipalEntityType))
+            .Select(foreignKey => foreignKey.PrincipalEntityType.HasSharedClrType
+                ? null
+                : ModuleOf(foreignKey.PrincipalEntityType))
             .Distinct(StringComparer.Ordinal)];
         return joined.Length == 1 ? joined[0] : null;
     }
 
     private string? DeclaredModuleOf(IReadOnlyEntityType entityType)
     {
-        for (IReadOnlyEntityType? current = entityType; current is not null; current = current.FindOwnership()?.PrincipalEntityType)
+        if (entityType.HasSharedClrType)
         {
-            if (current.HasSharedClrType)
-            {
-                continue;
-            }
-
-            if (moduleByType.TryGetValue(current.ClrType, out string? listed))
-            {
-                return listed;
-            }
-
-            if (moduleByAssembly.TryGetValue(current.ClrType.Assembly, out string? declared))
-            {
-                return declared;
-            }
+            return null;
         }
 
-        return null;
+        if (moduleByType.TryGetValue(entityType.ClrType, out string? listed))
+        {
+            return listed;
+        }
+
+        return moduleByAssembly.GetValueOrDefault(entityType.ClrType.Assembly);
     }
 
     private static string Describe(string? module)
