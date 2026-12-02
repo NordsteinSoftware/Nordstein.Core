@@ -23,6 +23,10 @@ A package in a **shipped project** (one that packs to `Nordstein.Core.*`) needs 
    (`Nordstein.Core.<Area>.<Provider>`,
    [ADR 0007](adr/0007-opt-in-provider-packages-and-vector-search.md)) may take one provider
    dependency; today only `Nordstein.Core.Testing.Postgres` does (`Testcontainers.PostgreSql`).
+   ASP.NET Core counts as a provider under that rule: an opt-in package
+   `Nordstein.Core.<Area>.AspNetCore` may reference the shared framework as its one provider
+   dependency ([ADR 0008](adr/0008-core-as-the-platform-for-large-business-applications.md)
+   decision 6); none exists yet.
 3. **A permissive OSI-approved licence** (MIT, Apache-2.0, BSD) that lets every product ship it.
 4. **A maintainer that will be there**: Microsoft, the .NET Foundation or another major foundation,
    or a project with at least 1,000 GitHub stars and more than one active maintainer.

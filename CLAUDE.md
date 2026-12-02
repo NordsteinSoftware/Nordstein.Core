@@ -139,9 +139,12 @@ area — do not rely on this file alone:
   transitive dependencies. Adding one requires explicit justification; prefer the BCL. Provider-
   and framework-specific packages (EF providers, ASP.NET, JSON libraries beyond the BCL) stay in
   the products. The one exception is an **opt-in provider package**
-  (`Nordstein.Core.<Area>.<Provider>`, referenced by no other Core package, at most one provider
+  (`Nordstein.Core.<Area>.<Provider>`, referenced by no provider-neutral Core package, at most one provider
   dependency, its contract in a provider-neutral package):
-  [ADR 0007](docs/adr/0007-opt-in-provider-packages-and-vector-search.md). A new package reference, or a major-version bump of one, meets the package bar in
+  [ADR 0007](docs/adr/0007-opt-in-provider-packages-and-vector-search.md). ASP.NET Core counts as a
+  provider under that rule (`Nordstein.Core.<Area>.AspNetCore`), and an opt-in package may reference
+  another opt-in package of the same provider:
+  [ADR 0008](docs/adr/0008-core-as-the-platform-for-large-business-applications.md) decision 6. A new package reference, or a major-version bump of one, meets the package bar in
   [`docs/dependencies.md`](docs/dependencies.md) or is not taken.
 - **Breaking changes are announced, never smuggled.** If a test had to change to keep passing,
   the behavior changed — say so and treat it as a contract change, not a test fix.
