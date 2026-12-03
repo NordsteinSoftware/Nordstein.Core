@@ -14,6 +14,10 @@
         <!-- The provider lives in the TEST project only; the Nordstein.Core.Storage library itself
              stays provider-agnostic. In-memory is enough to exercise the generic foundation. -->
         <PackageReference Include="Microsoft.EntityFrameworkCore.InMemory" Version="10.0.15" />
+        <!-- Builds the relational model and the create script of a model, without a server: the
+             in-memory provider runs no relational validation and knows no schema. Test project
+             only, as in Nordstein.Core.Search.Postgres.Tests (ADR 0007 decision 6). -->
+        <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.3" />
     </ItemGroup>
 
     <ItemGroup>

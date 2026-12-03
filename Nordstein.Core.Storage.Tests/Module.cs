@@ -20,6 +20,21 @@ public sealed class Module : Autofac.Module
     protected override void Load(ContainerBuilder builder)
     {
         base.Load(builder);
+        builder.RegisterModule<TestSupportModule>();
+        builder.RegisterModule(new StorageFoundationModule<TestDbContext>(typeof(Module).Assembly));
+    }
+}
+
+/// <summary>
+/// Everything the stored entities of this assembly need around them, without the storage
+/// foundation: a test that composes the storage another way (through a business module) takes
+/// this module and registers the foundation itself.
+/// </summary>
+internal sealed class TestSupportModule : Autofac.Module
+{
+    protected override void Load(ContainerBuilder builder)
+    {
+        base.Load(builder);
 
         // The foundation stamps UpdatedAt from the container's clock; a test pins it through this
         // instance. It starts at the container's creation, so rows a test builds from the system
@@ -70,7 +85,5 @@ public sealed class Module : Autofac.Module
             options.ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning));
             return options.Options;
         }).SingleInstance();
-
-        builder.RegisterModule(new StorageFoundationModule<TestDbContext>(typeof(Module).Assembly));
     }
 }

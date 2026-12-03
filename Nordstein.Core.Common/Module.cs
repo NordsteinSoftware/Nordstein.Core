@@ -17,6 +17,7 @@ using Nordstein.Core.Common.Io;
 using Nordstein.Core.Common.Io.Internal;
 using Nordstein.Core.Common.Lifecycle;
 using Nordstein.Core.Common.Lifecycle.Internal;
+using Nordstein.Core.Common.Modules.Internal;
 using Nordstein.Core.Common.Random;
 using Nordstein.Core.Common.Random.Internal;
 using Nordstein.Core.Common.Security;
@@ -68,6 +69,9 @@ public class Module : Autofac.Module
         builder.RegisterType<SystemActorContext>().As<IActorContext>().SingleInstance().IfNotRegistered(typeof(IActorContext));
 
         builder.RegisterType<AppVersion>().As<IAppVersion>().SingleInstance();
+
+        // The business modules the product declares (ADR 0011); empty for a product without any.
+        builder.RegisterBusinessModuleCatalog();
 
         // One timing accumulator per unit of work (lifetime scope).
         builder.RegisterType<RequestTimings>().As<IRequestTimings>().InstancePerLifetimeScope();

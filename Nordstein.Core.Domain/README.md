@@ -16,4 +16,7 @@ Register a product's domain assembly explicitly:
 builder.RegisterModule(new Nordstein.Core.Domain.Module(typeof(Product.Domain.Module).Assembly));
 ```
 
+A business module brings its domain assemblies in its declaration instead (`module.UseDomain(...)`) —
+see [`docs/modules.md`](../docs/modules.md).
+
 Core never scans all loaded assemblies and never assumes product types live beside the Core module.

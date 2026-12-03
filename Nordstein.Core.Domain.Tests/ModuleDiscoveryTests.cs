@@ -48,6 +48,39 @@ public sealed class ModuleDiscoveryTests : BaseTest<Module>
         created.Should().NotBeNull();
     }
 
+    [TestMethod]
+    public void Module_OfAnAssemblyInTwoSiblingScopesBelowAContainerThatHasTheModule_DiscoversItInEach()
+    {
+        // The container's record of what is registered must not be changed by a child scope:
+        // the sibling would take the first scope's types for registered and leave them out.
+        // The container registers the module for an assembly that holds no domain type.
+        var root = new ContainerBuilder();
+        root.RegisterInstance(Substitute.For<IRepository<ITestEntity>>()).As<IRepository<ITestEntity>>();
+        root.RegisterModule(new Nordstein.Core.Domain.Module(typeof(Nordstein.Core.Common.Module).Assembly));
+        using IContainer container = root.Build();
+        using ILifetimeScope first = container.BeginLifetimeScope(builder =>
+            builder.RegisterModule(new Nordstein.Core.Domain.Module(typeof(ITestEntity).Assembly)));
+        using ILifetimeScope second = container.BeginLifetimeScope(builder =>
+            builder.RegisterModule(new Nordstein.Core.Domain.Module(typeof(ITestEntity).Assembly)));
+
+        first.Resolve<IEnumerable<IDomainEntityGenerator<ITestEntity>>>().Should().ContainSingle();
+        second.Resolve<IEnumerable<IDomainEntityGenerator<ITestEntity>>>().Should().ContainSingle();
+        container.IsRegistered<IDomainEntityGenerator<ITestEntity>>().Should().BeFalse();
+    }
+
+    [TestMethod]
+    public void Module_RegisteredAgainInAChildScopeOfAContainerThatHasTheAssembly_AddsNothingTwice()
+    {
+        var root = new ContainerBuilder();
+        root.RegisterInstance(Substitute.For<IRepository<ITestEntity>>()).As<IRepository<ITestEntity>>();
+        root.RegisterModule(new Nordstein.Core.Domain.Module(typeof(ITestEntity).Assembly));
+        using IContainer container = root.Build();
+        using ILifetimeScope scope = container.BeginLifetimeScope(builder =>
+            builder.RegisterModule(new Nordstein.Core.Domain.Module(typeof(ITestEntity).Assembly)));
+
+        scope.Resolve<IEnumerable<IDomainEntityGenerator<ITestEntity>>>().Should().ContainSingle();
+    }
+
     private static bool ContainsValidationException(Exception exception)
     {
         for (Exception? current = exception; current is not null; current = current.InnerException)

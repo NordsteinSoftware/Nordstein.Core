@@ -57,12 +57,7 @@ public sealed class Module : Autofac.Module
                 .InstancePerTenant();
         }
 
-        if (!builder.Properties.TryGetValue(RegistrationsKey, out object? stored)
-            || stored is not Dictionary<Type, Type> registered)
-        {
-            registered = new Dictionary<Type, Type>();
-            builder.Properties[RegistrationsKey] = registered;
-        }
+        Dictionary<Type, Type> registered = RegistrationsOf(builder);
 
         var directBases = new HashSet<Type> { typeof(IDomainEntity), typeof(IDomainObject), typeof(IArchivable) };
         Type[] productTypes = domainAssemblies.SelectMany(assembly => assembly.GetTypes()).Distinct().ToArray();
@@ -105,6 +100,30 @@ public sealed class Module : Autofac.Module
             RegisterInterfaces(builder, generatorType, registered);
         }
     }
+
+    private static Dictionary<Type, Type> RegistrationsOf(ContainerBuilder builder)
+    {
+        Dictionary<Type, Type> registered = [];
+        if (builder.Properties.TryGetValue(RegistrationsKey, out object? stored) && stored is Registrations known)
+        {
+            if (ReferenceEquals(known.Properties, builder.Properties))
+            {
+                return known.ByService;
+            }
+
+            // The builder of a child scope reads the properties of the container it is begun in.
+            // What the container registered counts in the scope too, but what the scope adds must
+            // not count for its siblings: continue on a copy.
+            registered = new Dictionary<Type, Type>(known.ByService);
+        }
+
+        builder.Properties[RegistrationsKey] = new Registrations(builder.Properties, registered);
+        return registered;
+    }
+
+    // Which implementation is registered for which service, together with the properties it was
+    // recorded in: that tells a builder's own record from one it inherited.
+    private sealed record Registrations(IDictionary<string, object?> Properties, Dictionary<Type, Type> ByService);
 
     private static void CollectEntityRegistrations(
         Type domainInterfaceType,

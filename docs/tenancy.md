@@ -52,6 +52,10 @@ await using ILifetimeScope unitOfWork = tenant.BeginLifetimeScope();
 - `InstancePerTenant()` in the callback of a scope, instead of on the container's builder, is kept by that
   scope, as `SingleInstance()` there is. In the callback of `BeginTenantScope` that is one instance for
   the tenant. Dispose the tenant scopes before the container.
+- The domain module (`Nordstein.Core.Domain.Module`) and the storage foundation may be registered in the
+  callback too, for a domain or storage assembly only this tenant has. What the container registered is
+  not registered again; what one scope's callback registers does not count for another scope. A
+  business module is declared on the container's builder only ([`modules.md`](modules.md)).
 
 ## What is per tenant in Core today
 

@@ -18,6 +18,7 @@ to and indexes these pages by task.
 | [`events.md`](events.md) | `Nordstein.Core.Common.Events` — the in-process event hub, its filters, bounded replay and the slow-subscriber policy. |
 | [`diagnostics.md`](diagnostics.md) | `Nordstein.Core.Common.Diagnostics` — the request-timing accumulator and its names; its EF Core feed is in [`storage.md`](storage.md). |
 | [`actors.md`](actors.md) | `Nordstein.Core.Common.Actors` — the actor seam: `IActorContext`, `Actor` and the system actor, who supplies it, and the rules for an implementation. |
+| [`modules.md`](modules.md) | `Nordstein.Core.Common.Modules` — business modules: the one declaration (`BusinessModule`), the permanent key, the catalogue and what stops the boot, `UseDomain` and `UseStorage`, one context for all modules, a schema per module, no foreign key across modules. |
 | [`tenancy.md`](tenancy.md) | `Nordstein.Core.Common.Tenancy` — the tenant scope: `BeginTenantScope`, `InstancePerTenant`, the three levels (container, tenant, unit of work), what is per tenant in Core, and what a deployment of several tenants does itself. |
 | [`domain.md`](domain.md) | `Nordstein.Core.Domain` — entity/object contracts, the factory-delegate pattern, generators, repositories/transactions, FK and soft-delete (archive) conventions, and the five-file pattern products build on top. |
 | [`storage.md`](storage.md) | `Nordstein.Core.Storage` — the EF Core storage foundation: `NordsteinDbContext`, the generic repositories, the ambient-transaction seam, the reference-data cache, and how a product consumes them. |

@@ -24,4 +24,9 @@ builder.RegisterModule(new StorageFoundationModule<StorageDbContext>(
     typeof(Product.Storage.Module).Assembly));
 ```
 
+A product that is composed of business modules registers the foundation without an assembly, and each
+module brings its storage assembly in its declaration (`module.UseStorage(...)`). One context then holds
+every module's model, a module's tables live in the schema named by its key, and no foreign key crosses
+a module's boundary — see [`docs/modules.md`](../docs/modules.md).
+
 Core never scans all loaded assemblies and never assumes product types live beside the Core module.

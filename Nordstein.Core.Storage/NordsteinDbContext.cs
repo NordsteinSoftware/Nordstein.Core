@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Metadata;
+using Nordstein.Core.Storage.Internal;
 
 namespace Nordstein.Core.Storage;
 
@@ -36,9 +37,16 @@ public abstract class NordsteinDbContext : DbContext
     {
         base.OnModelCreating(modelBuilder);
 
-        foreach (IModelConfiguration configuration in configurations)
+        foreach (IModelConfiguration configuration in configurations.Where(candidate => candidate is not IModelPolicy))
         {
             configuration.CreateModel(modelBuilder);
+        }
+
+        // A policy is a rule over the whole model (the boundaries of the business modules, ADR
+        // 0011). It runs after every configuration, whatever the order of registration.
+        foreach (IModelConfiguration policy in configurations.Where(candidate => candidate is IModelPolicy))
+        {
+            policy.CreateModel(modelBuilder);
         }
 
         // Every persisted entity derives from Entity and carries a RowVersion that the
