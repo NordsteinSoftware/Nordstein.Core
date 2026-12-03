@@ -22,7 +22,9 @@ A package in a **shipped project** (one that packs to `Nordstein.Core.*`) needs 
    what it pulls in, never the framework's host or a provider. An opt-in provider package
    (`Nordstein.Core.<Area>.<Provider>`,
    [ADR 0007](adr/0007-opt-in-provider-packages-and-vector-search.md)) may take one provider
-   dependency; today only `Nordstein.Core.Testing.Postgres` does (`Testcontainers.PostgreSql`).
+   dependency; today `Nordstein.Core.Testing.Postgres` does (`Testcontainers.PostgreSql`) and
+   `Nordstein.Core.Storage.Postgres` does (`Npgsql.EntityFrameworkCore.PostgreSQL`, which brings
+   the Npgsql driver; [ADR 0012](adr/0012-postgresql-storage.md) holds its check against this bar).
    ASP.NET Core counts as a provider under that rule: an opt-in package
    `Nordstein.Core.<Area>.AspNetCore` may reference the shared framework as its one provider
    dependency ([ADR 0008](adr/0008-core-as-the-platform-for-large-business-applications.md)

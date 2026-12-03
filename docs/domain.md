@@ -137,8 +137,8 @@ test ask for "some valid customer" without caring about the details.
   `OptimisticConcurrencyException`, `EntityAlreadyExistsException`, …) so products can handle them
   uniformly. `EntityAlreadyExistsException` has two shapes: `(Guid id, Type)` for an id clash the
   repository found, and `(Type, Exception? inner)` for a unique-key clash the storage engine
-  refused, which a product's context raises (with the engine's exception inside) instead of
-  leaking its provider exception.
+  refused, which `NordsteinDbContext` raises on a save (with the engine's exception inside), so
+  no product catches a provider exception for it ([`storage.md`](storage.md#conventions-worth-knowing)).
 - Entity change events (`Events/`) let services react to add/update/remove without coupling to
   the writer.
 

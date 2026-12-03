@@ -6,15 +6,17 @@ seam, a reference-data cache, and assembly-scoped Autofac discovery — while le
 provider- and schema-specific in the consuming product.
 
 The package depends only on `Microsoft.EntityFrameworkCore.Relational` (plus `Autofac` and
-`Nordstein.Core.Domain`). **No provider** (Npgsql, in-memory, SQL Server, …) is referenced: the
-product chooses one. This is what makes the foundation reusable by a second product that might not use
-PostgreSQL.
+`Nordstein.Core.Domain`). **No provider** (Npgsql, in-memory, …) is referenced, so a product's unit
+tests run it on the in-memory provider without a server. PostgreSQL is the one production database
+([ADR 0008](adr/0008-core-as-the-platform-for-large-business-applications.md) decision 1); its set-up
+is the opt-in package [`Nordstein.Core.Storage.Postgres`](#postgresql-nordsteincorestoragepostgres),
+the only Core package that references the Npgsql provider.
 
 ## What's in the box
 
 | Type | Role |
 |------|------|
-| `NordsteinDbContext` | Abstract `DbContext` base. Applies every registered `IModelConfiguration`, enforces the `RowVersion` optimistic-concurrency-token convention and, in a product with business modules, the schema per module and the ban on foreign keys across modules. Each product derives a concrete context from it. |
+| `NordsteinDbContext` | Abstract `DbContext` base. Applies every registered `IModelConfiguration`, enforces the `RowVersion` optimistic-concurrency-token convention and, in a product with business modules, the schema per module and the ban on foreign keys across modules. A save reports a unique violation as `EntityAlreadyExistsException` and stores timestamps at the precision of the database. Each product derives a concrete context from it. |
 | `Entity` | Base record for stored entities: `Id`, `CreatedAt`, `UpdatedAt` + validation (set and ordered; the not-in-the-future check needs a clock and lives on the domain entity), and the three members the repository stamps: `RowVersion`, `CreatedBy`, `UpdatedBy`. |
 | `IEntity`, `IArchivableEntity`, `IEntityAdapter`, `StoredDomainEntityAttribute`, `EntityExtensions` | Stored-entity contracts and the stored↔domain association the discovery reads. |
 | `IMapper<TDomain,TStored>` | Bidirectional map between a domain entity and its stored form. One per entity, product-supplied. |
@@ -26,6 +28,7 @@ PostgreSQL.
 | `LikePattern`, `ArchivableQueryExtensions.ExcludeArchived` | Query helpers. |
 | `IRequestTimingSource`, `RequestTimingOptionsExtensions.AddRequestTimings` | Opt-in command timing into the unit of work's `IRequestTimings` — see [Request timings](#request-timings). |
 | `StorageFoundationModule<TContext>` | Autofac module that wires the seam above and discovers a product assembly's entities, configurations, repositories and caches. Without an assembly it wires the seam alone, for a product whose entities come from business modules. |
+| `IStorageDatabase` | The database as a whole, for the host: `MigrateAsync` brings the schema to this build's version, `CanConnectAsync` says whether the database answers — see [The database as a whole](#the-database-as-a-whole). |
 | `BusinessModuleStorageExtensions.UseStorage` | The storage part of a business module's declaration: discovers the module's storage assembly and puts its tables under the schema and boundary rules — see [`modules.md`](modules.md). |
 
 ## Architecture
@@ -77,15 +80,13 @@ builder.RegisterModule(new StorageFoundationModule<StorageDbContext>(
     // storage-only join entities that carry no Id (and so do not implement IEntity):
     typeof(SomeJoinEntity)));
 
-// The product owns the provider choice — register DbContextOptions<TContext> yourself.
-builder.Register<DbContextOptions<StorageDbContext>>(ct =>
-{
-    var options = new DbContextOptionsBuilder<StorageDbContext>();
-    options.UseNpgsql(connectionString,
-        npgsql => npgsql.MigrationsAssembly(typeof(StorageDbContext).Assembly.GetName().Name));
-    return options.Options;
-}).SingleInstance();
+// PostgreSQL: the provider and one connection pool per tenant (Nordstein.Core.Storage.Postgres).
+builder.RegisterModule(new PostgresStorageModule<StorageDbContext>());
+builder.RegisterInstance(new PostgresStorageOptions { ConnectionString = connectionString });
 ```
+
+A product that does not take the PostgreSQL package registers `DbContextOptions<TContext>` itself; that
+registration is all the foundation reads. A test container does the same with the in-memory provider.
 
 `StorageFoundationModule` registers `AmbientDbContext`, `ITransaction`, an ambient-aware
 `Func<DbContext>`, and — per discovered entity — the entity, its `AbstractEntityConfiguration<>` (as
@@ -110,6 +111,42 @@ stored `… : Entity` record with `[StoredDomainEntity(typeof(IThing))]`, an
 `AbstractEntityConfiguration<ThingEntity>`, an `IMapper<IThing, ThingEntity>`, and an
 `AbstractRepository<IThing, ThingEntity>`.
 
+## The database as a whole
+
+The foundation registers `IStorageDatabase` for the host
+([ADR 0012](adr/0012-postgresql-storage.md)). It is not for feature code: a repository works in a unit
+of work, this service works on the database.
+
+```csharp
+// At startup, before the first unit of work:
+await container.Resolve<IStorageDatabase>().MigrateAsync(cancellationToken);
+
+// In a health probe:
+bool answers = await database.CanConnectAsync(cancellationToken);
+```
+
+- `MigrateAsync` applies every migration of the context's migrations assembly that is not applied yet,
+  and creates a database that does not exist. A second call changes nothing. Several nodes of a product
+  may call it when they start: on PostgreSQL the provider locks the migration history, so one node
+  migrates and the others wait and find nothing left to apply. No node needs to be the one that
+  migrates.
+- A relational model with tables and no migration at all is refused with `InvalidOperationException`
+  before the database is touched. Views, and tables the model excludes from migrations, do not count:
+  another party creates them. EF Core would create its history table and nothing else, and the first
+  query would fail on a missing table. The usual cause is a migrations assembly that the provider's
+  options do not name.
+- On a provider without migrations (the in-memory provider of tests) `MigrateAsync` creates the schema
+  from the model, so a host's startup code runs unchanged in a test.
+- `CanConnectAsync` returns `false` for a database that cannot be reached or does not exist. It throws
+  only when it is cancelled.
+- Every call works on a context of its own and disposes it. It joins no ambient transaction, so call it
+  outside `ITransaction.InvokeAsync`.
+- Resolved in a tenant scope, the service is that tenant's database ([`tenancy.md`](tenancy.md)): a
+  deployment of several tenants migrates each tenant's database through that tenant's scope.
+- The product owns its migrations, in one history for the product, also when it is composed of business
+  modules ([`modules.md`](modules.md)). A migration that needs a long time under the provider's command
+  time-out is the product's to configure in the provider's options.
+
 ## Conventions worth knowing
 
 - **The repository stamps every write**
@@ -130,6 +167,31 @@ stored `… : Entity` record with `[StoredDomainEntity(typeof(IThing))]`, an
   must be the row's) and the database enforces it for the writer that lost a race after that check.
   `UpdatedAt` is no token: two writes of one instant differ in their version. A model that ignores
   `RowVersion` is refused when it is built; a keyless type (a view) is never written and may.
+- **A key that exists already is `EntityAlreadyExistsException`.** `AddAsync` and `AddRangeAsync` look for
+  the id before they insert, which catches the plain mistake. A writer that loses a race after that look,
+  and every other unique index or constraint, is refused by the database. `NordsteinDbContext` turns that
+  refusal (SQLSTATE 23505, read from `DbException.SqlState`, so no provider is named) into
+  `EntityAlreadyExistsException` with the provider's `DbUpdateException` inside, for `SaveChanges` and
+  `SaveChangesAsync`, whoever calls them. The exception names the domain type of the first row of the
+  refused statement. A product maps this one exception to its "already exists" answer and catches no
+  provider exception for it. Other refusals (a foreign key, a check constraint) and a lost update pass
+  through unchanged. A statement outside a save (`ExecuteUpdateAsync`, SQL) is not translated.
+- **A refused save ends the unit of work.** The rows of the refused save stay tracked by the context of
+  the ambient transaction, and a second save in the same unit would send them again. Let the exception
+  leave `ITransaction.InvokeAsync`, which rolls back, and answer or retry from outside in a new unit of
+  work.
+- **Timestamps are stored to the microsecond, and the caller sees what is stored.** PostgreSQL keeps a
+  `timestamptz` to the microsecond; .NET counts in steps of 100 ns. A save truncates every
+  `DateTimeOffset` it writes to the microsecond (never rounds, so a stored instant is never later than
+  the one the clock gave) and writes the stored value back into the saved instance. The entity a
+  repository returns from a write therefore equals the entity a later read returns, on every provider,
+  in-memory tests included. The offset is kept. Written are all values of an added row and the changed
+  values of a changed row; an unchanged property of an attached instance and the key of a row that is
+  not new are not part of the write and are not touched. Also left as they are: a property with a value
+  converter (the model says how it is stored), the properties of a complex type, `TimeSpan` and
+  `TimeOnly` values, a value an interceptor sets during the save, and a value a statement outside a save
+  writes. PostgreSQL stores an instant, not an offset: the Npgsql provider refuses a `DateTimeOffset`
+  whose offset is not zero, so hand a repository UTC values, as the clock does.
 - **A write of your own goes through `StampUpdate`.** A derived repository that changes a tracked row
   itself computes the new values with `StampUpdate(changed, existing)` before `SetValues`; it sets
   `UpdatedAt`, `UpdatedBy`, the next `RowVersion` and keeps `CreatedBy`:
@@ -165,6 +227,63 @@ stored `… : Entity` record with `[StoredDomainEntity(typeof(IThing))]`, an
   in `UpdateRelationsAsync`.
 - **Search patterns.** Build `LIKE` right-hand sides with `LikePattern.Contains` (it lowercases and
   escapes wildcards); lower the column in the query too.
+
+## PostgreSQL: `Nordstein.Core.Storage.Postgres`
+
+The opt-in package that sets the foundation up on PostgreSQL
+([ADR 0012](adr/0012-postgresql-storage.md)). No other Core package references it, and it is the only
+one that references the Npgsql EF Core provider, so a product's domain and application rings never see
+the provider.
+
+```csharp
+builder.RegisterModule(new StorageFoundationModule<StorageDbContext>(typeof(Module).Assembly));
+builder.RegisterModule(new PostgresStorageModule<StorageDbContext>());
+builder.RegisterInstance(new PostgresStorageOptions { ConnectionString = connectionString });
+```
+
+- **What it registers.** `DbContextOptions<TContext>` on the Npgsql provider, built on one connection
+  pool (an `NpgsqlDataSource`). Both are `InstancePerTenant`: one for the container where no tenant
+  scope is begun, one per tenant scope otherwise, disposed with the scope, which closes the pool's
+  connections. Building a pool opens no connection.
+- **`PostgresStorageOptions`** names the database: the connection string, nothing else. The record's
+  `ToString` leaves the connection string out, so an options object that reaches a log line gives away no
+  password. Without registered options, or with an empty connection string, the first resolution of a
+  context fails with an `InvalidOperationException` (inside Autofac's `DependencyResolutionException`)
+  that says where to register them.
+- **Several tenants.** Register the module on the container and a `PostgresStorageOptions` in each
+  tenant scope, none on the container ([`tenancy.md`](tenancy.md)). Each tenant then has its pool on its
+  database, `IStorageDatabase` resolved in a tenant's scope migrates that tenant's database, and a
+  context resolved outside every tenant scope is refused instead of reaching some default database.
+- **Logging.** Where the container has an `ILoggerFactory`, the driver and EF Core log to it. Values of
+  parameters are not logged; leave `EnableSensitiveDataLogging` and the driver's parameter logging off
+  in production, they put record contents into the log.
+- **Three callbacks** for what the connection string cannot say, as init-only properties of the module:
+
+  ```csharp
+  builder.RegisterModule(new PostgresStorageModule<StorageDbContext>
+  {
+      ConfigureDataSource = pool => pool.EnableDynamicJson(),
+      ConfigureProvider = provider => provider.MigrationsHistoryTable("migrations", "product"),
+      ConfigureContext = options => options.AddRequestTimings(),
+  });
+  ```
+
+  They run after Core's own set-up, once per pool, so once per tenant: keep them free of state. The
+  migrations assembly is the assembly of the context unless `ConfigureProvider` names another.
+- **No retrying execution strategy** (`EnableRetryOnFailure`). The transaction seam begins its own
+  transactions, which a retrying strategy refuses. A unit of work that failed on a serialization failure
+  or a deadlock is run again by its caller, from outside `ITransaction.InvokeAsync`.
+- **Timestamps are UTC.** A `timestamptz` column stores an instant; the provider refuses a
+  `DateTimeOffset` whose offset is not zero. The clock and the repositories' stamps are UTC already.
+- **What the package does not hold yet**: a lock across nodes, sequences and helpers for partitioned
+  tables. Each arrives with the Core service that needs it (ADR 0012, open list). A product's own
+  PostgreSQL statements (a row lock, an advisory lock, `SKIP LOCKED`) go through EF Core's `FromSql` and
+  `ExecuteSqlAsync` on the unit of work's context and need nothing from this package.
+
+`Nordstein.Core.Storage.Postgres.Tests` checks the wiring without a server (the options, the lifetimes,
+the callbacks, the refusals) and, on a real PostgreSQL, that a context of the module migrates, writes
+and reads, that two tenants on two databases stay apart, and that a pool's connections are closed when
+its tenant scope ends.
 
 ## Request timings
 
@@ -204,3 +323,14 @@ options.UseNpgsql(connectionString).AddRequestTimings();
 a self-contained test domain: discovery wiring, CRUD round-trips, the concurrency-token behaviour, the
 stamps of a write (`EntityStampTests`), the model convention, the cache, and the query helpers. The in-memory provider lives in the **test** project
 only — the library itself stays provider-neutral.
+
+The in-memory provider has no unique index, no migration, no lock and no column precision, so the tests
+in `Nordstein.Core.Storage.Tests/Postgres/` run the same foundation on a real PostgreSQL through the
+harness of `Nordstein.Core.Testing.Postgres` ([`testing.md`](testing.md#the-postgresql-harness-nordsteincoretestingpostgres)):
+what a write returns equals what a read returns, a racing add of one id, a unique index, the row version
+as the token the database enforces, the order of time-ordered ids, and `IStorageDatabase` with a real
+migration (an empty database, a second call, eight nodes at once, a database that does not exist). They
+are inconclusive without a container runtime and required in CI. What needs no server is tested without
+one: the translation of a unique violation with a stand-in for the provider's exception
+(`UniqueViolationTests`), the precision of timestamps (`TimestampPrecisionTests`) and the paths of
+`IStorageDatabase` that never reach a database (`StorageDatabaseTests`).

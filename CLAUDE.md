@@ -70,7 +70,7 @@ references — **you** must catch leaked concepts.
 
 | Path | Holds |
 |------|-------|
-| `Nordstein.Core.<Package>/` | One of the eleven shipped packages: Common, Domain, Storage, Licensing, AI, Workflows, Search, Testing, and the opt-in provider packages Search.Postgres, AI.OpenAiCompatible and Testing.Postgres. Each has its own package `README.md` and a sibling `Nordstein.Core.<Package>.Tests/` project. Layering and dependency rules: [`docs/architecture.md`](docs/architecture.md) |
+| `Nordstein.Core.<Package>/` | One of the twelve shipped packages: Common, Domain, Storage, Licensing, AI, Workflows, Search, Testing, and the opt-in provider packages Storage.Postgres, Search.Postgres, AI.OpenAiCompatible and Testing.Postgres. Each has its own package `README.md` and a sibling `Nordstein.Core.<Package>.Tests/` project. Layering and dependency rules: [`docs/architecture.md`](docs/architecture.md) |
 | [`docs/`](docs/README.md) | One page per area (index below) and the decision records in [`docs/adr/`](docs/adr/) |
 | [`tools/`](tools/) | The CI checks, Python standard library only: `coverage_gate.py` with its settings and floors, `docs_check.py`, and in `tools/tests/` the tests of all of it and of `.claude/hooks/` |
 | [`.claude/`](.claude/) | `agents/reviewer.md` (the adversarial reviewer), `hooks/guards.py` (the edit guard, see Hard Rules), `skills/csharp-coding` (the C# style skill) |
@@ -100,7 +100,7 @@ area — do not rely on this file alone:
 | [`docs/tenancy.md`](docs/tenancy.md) | Touching `Nordstein.Core.Common.Tenancy`, or adding a service that keeps state or resources in memory (a cache, a hub, a key, a connection) — `InstancePerTenant`, `BeginTenantScope`, what may be process-wide |
 | [`docs/modules.md`](docs/modules.md) | Touching `Nordstein.Core.Common.Modules`, `UseDomain` or `UseStorage`, or anything that composes a product of several business modules — the declaration, the key, the catalogue, the schema per module, the ban on foreign keys across modules |
 | [`docs/domain.md`](docs/domain.md) | Touching the domain foundation (`Nordstein.Core.Domain`) — entity/object contracts, factory delegates, generators, repositories, archiving |
-| [`docs/storage.md`](docs/storage.md) | Touching `Nordstein.Core.Storage` — `NordsteinDbContext`, generic repositories, the transaction seam, the cache |
+| [`docs/storage.md`](docs/storage.md) | Touching `Nordstein.Core.Storage` or `Nordstein.Core.Storage.Postgres` — `NordsteinDbContext`, generic repositories, the transaction seam, the cache, migrations at startup, the PostgreSQL set-up |
 | [`docs/validation.md`](docs/validation.md) | Touching validation helpers, or adding validation to anything |
 | [`docs/licensing.md`](docs/licensing.md) | Touching `Nordstein.Core.Licensing` — the generic license engine and its product seams |
 | [`docs/ai.md`](docs/ai.md) | Touching `Nordstein.Core.AI` — the AI/agent foundation (messages, tools, prompts, completions, the agent/model-client contracts, the agent tool-call loop, output parsing) and its product seams |

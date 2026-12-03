@@ -62,12 +62,18 @@ await using ILifetimeScope unitOfWork = tenant.BeginLifetimeScope();
 | Service | Package | Why |
 |---------|---------|-----|
 | `EntityCacheVersions<>` | Storage | A write of one tenant says nothing about the rows of another. |
+| `DbContextOptions<TContext>` and the connection pool | Storage.Postgres | A tenant's database is its own, and so are the connections to it. |
 | `IEventHub<>` | Common | An event and its history belong to one tenant. |
 | `IEntityEventService` | Domain | A record change is announced to its tenant only. |
 
 The database follows from the scope without any change in `Nordstein.Core.Storage`: contexts and
 repositories are created in the unit of work and read `DbContextOptions<TContext>` there, so a deployment
-of several tenants registers those options in each tenant scope ([`storage.md`](storage.md)).
+of several tenants registers those options in each tenant scope ([`storage.md`](storage.md)). On
+PostgreSQL, `PostgresStorageModule<TContext>` (`Nordstein.Core.Storage.Postgres`) does that: it is
+registered once on the container, each tenant scope registers its `PostgresStorageOptions`, and the
+options and the connection pool are `InstancePerTenant`
+([`storage.md`](storage.md#postgresql-nordsteincorestoragepostgres)). `IStorageDatabase` resolved in a
+tenant's scope migrates that tenant's database.
 
 Still one for the process, and due before a deployment serves a second tenant: the master key ring and
 the licence services. Each needs configuration per tenant.

@@ -140,6 +140,11 @@ public sealed class StorageFoundationModule<TContext> : Autofac.Module
         builder.RegisterType<Transaction>()
             .As<ITransaction>();
 
+        // The database as a whole, for the host. It takes a context of its own per call, from the
+        // scope it is resolved in: a tenant scope's is that tenant's database.
+        builder.RegisterType<StorageDatabase<TContext>>()
+            .As<IStorageDatabase>();
+
         // The rules over the whole model of a product with business modules (ADR 0011). Without a
         // module that declares storage it does nothing.
         builder.RegisterType<ModuleBoundaryPolicy>()
