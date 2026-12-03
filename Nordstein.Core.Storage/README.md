@@ -2,8 +2,9 @@
 
 Product-agnostic EF Core storage foundation for Nordstein applications.
 
-- `NordsteinDbContext` — a reusable context base that applies discovered model configurations and
-  enforces the `RowVersion` optimistic-concurrency-token convention
+- `NordsteinDbContext` — a reusable context base that applies discovered model configurations,
+  enforces the `RowVersion` optimistic-concurrency-token convention, reports a unique violation as
+  `EntityAlreadyExistsException` and stores timestamps at the precision of the database
 - `Entity` stored-entity base, `IEntity` / `IArchivableEntity` contracts, and `IMapper<,>`
 - `AbstractRepository<,>` and `ArchivableRepository<,>` — generic CRUD, paging, soft-delete,
   optimistic concurrency on a row version, the author of every write (`CreatedBy`, `UpdatedBy`),
@@ -12,12 +13,16 @@ Product-agnostic EF Core storage foundation for Nordstein applications.
 - `EntityCache<>` / `EntityCacheVersions<>` — a scope-local cache whose invalidation reaches every scope of the tenant (the whole process where no tenant scope is begun)
 - `AbstractEntityConfiguration<>`, and helpers (`LikePattern`, `ExcludeArchived`)
 - Autofac discovery of a consuming assembly's entities, configurations and repositories
+- `IStorageDatabase` for the host: apply the migrations at startup (several nodes may at once), ask
+  whether the database answers
 
 Provider-neutral: it depends only on `Microsoft.EntityFrameworkCore.Relational`. Each product supplies
-its own provider (Npgsql, in-memory, …), its concrete `DbContext` and its migrations assembly.
+its concrete `DbContext` and its migrations. PostgreSQL is set up by the opt-in
+[`Nordstein.Core.Storage.Postgres`](../Nordstein.Core.Storage.Postgres); a test registers the in-memory
+provider's `DbContextOptions<TContext>` itself.
 
-Register a product's storage assembly explicitly, and register its `DbContextOptions<TContext>` yourself
-(that is where the provider is chosen):
+Register a product's storage assembly explicitly; the provider comes from the registered
+`DbContextOptions<TContext>`:
 
 ```csharp
 builder.RegisterModule(new StorageFoundationModule<StorageDbContext>(

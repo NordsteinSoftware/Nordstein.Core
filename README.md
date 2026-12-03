@@ -4,7 +4,7 @@
 
 <p><b>The shared .NET foundation every Nordstein product is built on.</b><br>
 Domain · Storage · Licensing · AI · Workflows<br>
-Pre-release: all eleven packages build, test and pack in CI. None is on a package feed yet.</p>
+Pre-release: all twelve packages build, test and pack in CI. None is on a package feed yet.</p>
 
 [![CI](https://img.shields.io/github/actions/workflow/status/NordsteinSoftware/Nordstein.Core/ci.yml?branch=main&label=CI&style=for-the-badge&labelColor=1F2124)](https://github.com/NordsteinSoftware/Nordstein.Core/actions/workflows/ci.yml)
 [![CodeQL](https://img.shields.io/github/actions/workflow/status/NordsteinSoftware/Nordstein.Core/codeql.yml?branch=main&label=CodeQL&style=for-the-badge&labelColor=1F2124)](https://github.com/NordsteinSoftware/Nordstein.Core/actions/workflows/codeql.yml)
@@ -54,7 +54,8 @@ explains both modes.
 |---------|----------|
 | [`Nordstein.Core.Common`](Nordstein.Core.Common) | Clock and randomness seams, async locks, validation, cryptography, credential primitives, durable file IO, text, settings, events, hosting defaults |
 | [`Nordstein.Core.Domain`](Nordstein.Core.Domain) | Entity and object contracts, factory delegates, test-data generators, repository, transaction, archive and paging contracts |
-| [`Nordstein.Core.Storage`](Nordstein.Core.Storage) | EF Core base context, generic repositories with optimistic concurrency, ambient transactions, a reference-data cache. You bring the database provider |
+| [`Nordstein.Core.Storage`](Nordstein.Core.Storage) | EF Core base context, generic repositories with optimistic concurrency, ambient transactions, a reference-data cache, migrations at startup. Provider-neutral |
+| [`Nordstein.Core.Storage.Postgres`](Nordstein.Core.Storage.Postgres) | Opt-in. PostgreSQL for the storage foundation: the Npgsql provider and one connection pool per tenant from one registered connection string |
 | [`Nordstein.Core.Licensing`](Nordstein.Core.Licensing) | License JWT verification, runtime activation, feature and limit queries, a periodic server check with offline grace |
 | [`Nordstein.Core.AI`](Nordstein.Core.AI) | Messages, tools, prompts, completions, the agent and model-client contracts, the tool-call loop, structured output parsing |
 | [`Nordstein.Core.Workflows`](Nordstein.Core.Workflows) | A directed acyclic graph of typed nodes, a validator, a deterministic interpreter with a step journal, suspend and resume |

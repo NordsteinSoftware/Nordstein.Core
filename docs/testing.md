@@ -309,7 +309,8 @@ implements the opt-in exception above for PostgreSQL, condition by condition:
 
 A test project keeps its one server in a `static readonly` field of an internal `SharedPostgres`
 class: infrastructure, not test state. Core's own PostgreSQL tests
-(`Nordstein.Core.Search.Postgres.Tests`, `Nordstein.Core.Testing.Postgres.Tests`) run on the
+(`Nordstein.Core.Search.Postgres.Tests`, `Nordstein.Core.Storage.Postgres.Tests`,
+`Nordstein.Core.Testing.Postgres.Tests` and the `Postgres/` folder of `Nordstein.Core.Storage.Tests`) run on the
 pinned `pgvector/pgvector:0.8.2-pg17` image and are required in CI through
 `NORDSTEIN_CORE_REQUIRE_DOCKER_TESTS=1`. Locally they are skipped without Docker, so a scoped
 green run without Docker is never reported as "all tests pass".

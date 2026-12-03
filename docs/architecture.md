@@ -13,15 +13,16 @@ Nordstein.Core.Workflows (BCL + Autofac only)
 
 Opt-in provider packages (ADR 0007); no other Core package references them:
 Nordstein.Core.Search.Postgres ────► Nordstein.Core.Search, Nordstein.Core.Storage
+Nordstein.Core.Storage.Postgres ───► Nordstein.Core.Storage
 Nordstein.Core.AI.OpenAiCompatible ► Nordstein.Core.AI
 Nordstein.Core.Testing.Postgres ───► Nordstein.Core.Testing
 ```
 
 This is the kernel. [ADR 0008](adr/0008-core-as-the-platform-for-large-business-applications.md)
 records where Core is heading: platform packages above it (identity, organisation, authorization,
-audit, an opt-in ASP.NET Core host), `Nordstein.Core.Storage.Postgres`, and the rule that no Core
-service may assume it is the only process. None of those packages exists yet; each arrives with its
-own change and joins the diagram then.
+audit, an opt-in ASP.NET Core host) and the rule that no Core service may assume it is the only
+process. None of the platform packages exists yet; each arrives with its own change and joins the
+diagram then.
 
 | Package | Role | Notable external deps |
 |---------|------|-----------------------|
@@ -33,6 +34,7 @@ own change and joins the diagram then.
 | `Nordstein.Core.Workflows` | Workflow kernel: a DAG of typed nodes with data references, the validator and the deterministic interpreter with suspend and resume — see [`workflows.md`](workflows.md) | Autofac |
 | `Nordstein.Core.Search` | The search contract: a named index of text entries with facets, hybrid search, the schema seam that binds an index to one embedding model. Contracts and values only, no module: see [`search.md`](search.md) | none |
 | `Nordstein.Core.Search.Postgres` | **Opt-in.** The pgvector and `tsvector` implementation of the search contract, as plain SQL on the ambient transaction: see [`search.md`](search.md) | Autofac; **no driver** |
+| `Nordstein.Core.Storage.Postgres` | **Opt-in.** The PostgreSQL set-up of the storage foundation: `PostgresStorageModule<TContext>` gives the product's context its provider and one connection pool per tenant, from a `PostgresStorageOptions` the product registers: see [`storage.md`](storage.md#postgresql-nordsteincorestoragepostgres) | Npgsql EF Core provider (the one provider dependency, [ADR 0012](adr/0012-postgresql-storage.md)), Autofac |
 | `Nordstein.Core.AI.OpenAiCompatible` | **Opt-in.** An `IEmbeddingClient` for the OpenAI embeddings wire format: see [`ai.md`](ai.md#the-openai-compatible-embedding-client) | Autofac; HTTP and `System.Text.Json` only |
 | `Nordstein.Core.Testing.Postgres` | **Opt-in.** One PostgreSQL container per test process, one database per test: see [`testing.md`](testing.md#the-postgresql-harness-nordsteincoretestingpostgres) | Testcontainers.PostgreSql |
 | `Nordstein.Core.Testing` | The shared test harness: `BaseTest<TModule>` + the MSTest / AwesomeAssertions / NSubstitute baseline, the shared fakes (`Time/`, `Http/`, `Logging/`, `Certificates/`), the architecture fence kit (`Fences/`) and the perf-budget harness (`Performance/`) — see [`testing.md`](testing.md) | MSTest, AwesomeAssertions, NSubstitute, Autofac |
