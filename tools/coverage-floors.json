@@ -31,6 +31,10 @@
     "branch": 90.0,
     "line": 90.0
   },
+  "Nordstein.Core.Storage.Postgres": {
+    "branch": 90.0,
+    "line": 90.0
+  },
   "Nordstein.Core.Testing": {
     "branch": 90.0,
     "line": 90.0
