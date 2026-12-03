@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Nordstein.Core.Common.Actors;
 using Nordstein.Core.Common.Time;
 using Nordstein.Core.Domain;
 using Nordstein.Core.Domain.Events;
@@ -19,8 +20,6 @@ public abstract class ArchivableRepository<TDomainEntity, TStoredEntity>
     where TDomainEntity : class, IArchivable
     where TStoredEntity : Entity, IArchivableEntity
 {
-    private readonly IClock clock;
-
     /// <summary>
     /// Initializes the archivable repository by forwarding all parameters to
     /// <see cref="AbstractRepository{TDomainEntity,TStoredEntity}"/>.
@@ -36,6 +35,10 @@ public abstract class ArchivableRepository<TDomainEntity, TStoredEntity>
     /// inside a single logical transaction.
     /// </param>
     /// <param name="clock">The clock that stamps <c>UpdatedAt</c> on every write, archiving included.</param>
+    /// <param name="actors">
+    /// Answers who acts; stamped as <c>CreatedBy</c> and <c>UpdatedBy</c> on every write, archiving
+    /// included.
+    /// </param>
     /// <param name="cache">
     /// Optional scope-local entity cache. When <see langword="null"/> the repository performs no
     /// caching and always reads from the database.
@@ -47,10 +50,10 @@ public abstract class ArchivableRepository<TDomainEntity, TStoredEntity>
         IEntityEventService entityEvents,
         AmbientDbContext ambient,
         IClock clock,
+        IActorContext actors,
         IEntityCache<TDomainEntity>? cache = null)
-        : base(mapper, contextFactory, transaction, entityEvents, ambient, clock, cache)
+        : base(mapper, contextFactory, transaction, entityEvents, ambient, clock, actors, cache)
     {
-        this.clock = clock;
     }
 
     /// <summary>
@@ -114,16 +117,15 @@ public abstract class ArchivableRepository<TDomainEntity, TStoredEntity>
 
             await ArchiveRelationsAsync(context, id, cancellationToken);
 
-            var entry = context.Entry(existing);
-            entry.CurrentValues.SetValues(existing with { IsArchived = true, UpdatedAt = clock.UtcNow });
-            RealignConcurrencyToken(entry);
+            TStoredEntity archivedRow = StampUpdate(existing with { IsArchived = true }, existing);
+            context.Entry(existing).CurrentValues.SetValues(archivedRow);
             try
             {
                 await context.SaveChangesAsync(cancellationToken);
             }
             catch (DbUpdateConcurrencyException)
             {
-                // UpdatedAt is a concurrency token: a concurrent writer moved the row on after our
+                // RowVersion is a concurrency token: a concurrent writer moved the row on after our
                 // read, so report no state transition rather than clobbering their change.
                 return false;
             }
@@ -155,9 +157,8 @@ public abstract class ArchivableRepository<TDomainEntity, TStoredEntity>
                 return false;
             }
 
-            var entry = context.Entry(existing);
-            entry.CurrentValues.SetValues(existing with { IsArchived = false, UpdatedAt = clock.UtcNow });
-            RealignConcurrencyToken(entry);
+            TStoredEntity liveRow = StampUpdate(existing with { IsArchived = false }, existing);
+            context.Entry(existing).CurrentValues.SetValues(liveRow);
             try
             {
                 await context.SaveChangesAsync(cancellationToken);
@@ -184,7 +185,7 @@ public abstract class ArchivableRepository<TDomainEntity, TStoredEntity>
     /// is held until that transaction ends. Default no-op: the library is provider-neutral, so the
     /// provider-specific statement (for PostgreSQL, <c>SELECT … FOR NO KEY UPDATE</c>) belongs to the
     /// consuming repository. Without an override, a concurrent archive that commits between the read
-    /// and the flag update still ends as <c>false</c> through the <c>UpdatedAt</c> concurrency token,
+    /// and the flag update still ends as <c>false</c> through the <c>RowVersion</c> concurrency token,
     /// but only after <see cref="ArchiveRelationsAsync"/> ran.
     /// </summary>
     /// <param name="context">The ambient context of the archive transaction.</param>

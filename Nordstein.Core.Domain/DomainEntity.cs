@@ -9,7 +9,8 @@ namespace Nordstein.Core.Domain;
 /// Abstract base record for persistent domain entities.
 /// </summary>
 /// <remarks>
-/// Manages <see cref="Id"/>, timestamps (<see cref="CreatedAt"/>, <see cref="UpdatedAt"/>), and
+/// Manages <see cref="Id"/>, timestamps (<see cref="CreatedAt"/>, <see cref="UpdatedAt"/>),
+/// <see cref="RowVersion"/>, authorship (<see cref="CreatedBy"/>, <see cref="UpdatedBy"/>) and
 /// <see cref="IsArchived"/>. Persistence operations are delegated to the injected
 /// <see cref="IRepository{TSelf}"/>; timestamps come from the injected <see cref="IClock"/>, the
 /// same clock the timestamps are validated against, so a host whose clock is not the machine's
@@ -31,9 +32,14 @@ public abstract record DomainEntity<TSelf> : IDomainEntity<TSelf>
     /// Constructor for NEW entities.
     /// </summary>
     /// <remarks>
-    /// Assigns a new <see cref="Guid"/> to <see cref="Id"/>, sets <see cref="CreatedAt"/> and
-    /// <see cref="UpdatedAt"/> to one reading of <paramref name="clock"/>, and sets
-    /// <see cref="IsArchived"/> to <see langword="false"/>.
+    /// Takes one reading of <paramref name="clock"/> and uses it for <see cref="CreatedAt"/>,
+    /// <see cref="UpdatedAt"/> and the time part of <see cref="Id"/>, a UUID version 7: ids of
+    /// entities created later sort later, at millisecond resolution, which keeps the inserts of a
+    /// large table at the end of its primary-key index. Two ids of one millisecond have no defined
+    /// order, and an id is not a secret: it shows its creation time. A clock before the Unix epoch
+    /// yields an id whose time part is the epoch. <see cref="RowVersion"/> is <c>0</c> and
+    /// <see cref="CreatedBy"/> and <see cref="UpdatedBy"/> are <see cref="Guid.Empty"/> until the
+    /// repository stores the entity. <see cref="IsArchived"/> is <see langword="false"/>.
     /// </remarks>
     /// <param name="repository">The repository used for persistence operations.</param>
     /// <param name="clock">The clock that stamps and validates the timestamps.</param>
@@ -44,9 +50,12 @@ public abstract record DomainEntity<TSelf> : IDomainEntity<TSelf>
         this.repository = repository;
         this.clock = clock;
         DateTimeOffset now = clock.UtcNow;
-        Id = Guid.NewGuid();
+        Id = Guid.CreateVersion7(now < DateTimeOffset.UnixEpoch ? DateTimeOffset.UnixEpoch : now);
         CreatedAt = now;
         UpdatedAt = now;
+        RowVersion = 0;
+        CreatedBy = Guid.Empty;
+        UpdatedBy = Guid.Empty;
         IsArchived = false;
     }
 
@@ -54,8 +63,8 @@ public abstract record DomainEntity<TSelf> : IDomainEntity<TSelf>
     /// Constructor for RECONSTITUTED entities loaded from storage.
     /// </summary>
     /// <remarks>
-    /// Copies identity and timestamps from <paramref name="existing"/>; the resulting instance
-    /// reflects the persisted state rather than initialising new values.
+    /// Copies identity, timestamps, row version and authorship from <paramref name="existing"/>;
+    /// the resulting instance reflects the persisted state rather than initialising new values.
     /// </remarks>
     /// <param name="existing">The raw data record returned from the storage layer.</param>
     /// <param name="repository">The repository used for persistence operations.</param>
@@ -69,6 +78,9 @@ public abstract record DomainEntity<TSelf> : IDomainEntity<TSelf>
         Id = existing.Id;
         CreatedAt = existing.CreatedAt;
         UpdatedAt = existing.UpdatedAt;
+        RowVersion = existing.RowVersion;
+        CreatedBy = existing.CreatedBy;
+        UpdatedBy = existing.UpdatedBy;
         IsArchived = existing.IsArchived;
     }
 
@@ -87,6 +99,15 @@ public abstract record DomainEntity<TSelf> : IDomainEntity<TSelf>
     /// </summary>
     public DateTimeOffset UpdatedAt { get; }
 
+    /// <inheritdoc />
+    public long RowVersion { get; }
+
+    /// <inheritdoc />
+    public Guid CreatedBy { get; }
+
+    /// <inheritdoc />
+    public Guid UpdatedBy { get; }
+
     /// <summary>
     /// <see langword="true"/> when the entity has been soft-deleted.
     /// </summary>
@@ -97,9 +118,9 @@ public abstract record DomainEntity<TSelf> : IDomainEntity<TSelf>
     public bool IsArchived { get; }
 
     /// <summary>
-    /// Validates <see cref="Id"/>, <see cref="CreatedAt"/>, <see cref="UpdatedAt"/>, and
-    /// <see cref="IsArchived"/> using the standard domain rules; the timestamps must not be after
-    /// the injected clock's now.
+    /// Validates <see cref="Id"/>, <see cref="CreatedAt"/>, <see cref="UpdatedAt"/> and
+    /// <see cref="RowVersion"/> using the standard domain rules; the timestamps must not be after
+    /// the injected clock's now, and the row version must not be negative.
     /// </summary>
     /// <remarks>
     /// Derived classes should call <c>base.Validate</c> and then <c>yield return</c> their own
@@ -117,6 +138,7 @@ public abstract record DomainEntity<TSelf> : IDomainEntity<TSelf>
         yield return Validation.InPast(CreatedAt, now);
         yield return Validation.InPast(UpdatedAt, now);
         yield return Validation.NotBefore(UpdatedAt, CreatedAt);
+        yield return Validation.NotNegative(RowVersion);
     }
 
     /// <summary>

@@ -1,6 +1,7 @@
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Nordstein.Core.Common.Actors;
 using Nordstein.Core.Domain;
 using Nordstein.Core.Domain.Exceptions;
 using Nordstein.Core.Testing;
@@ -62,13 +63,7 @@ public sealed class StorageFoundationTests : BaseTest<Module>
         ManualClock clock = services.GetRequiredService<ManualClock>();
         clock.SetUtcNow(added.UpdatedAt.AddSeconds(1));
 
-        var renamed = new TestThing
-        {
-            Id = added.Id,
-            CreatedAt = added.CreatedAt,
-            UpdatedAt = added.UpdatedAt,
-            Name = "after",
-        };
+        ITestThing renamed = (TestThing)added with { Name = "after" };
         ITestThing updated = await repository.UpdateAsync(renamed, CancellationToken);
 
         updated.Name.Should().Be("after");
@@ -91,10 +86,30 @@ public sealed class StorageFoundationTests : BaseTest<Module>
             services.GetRequiredService<ITransaction>(),
             services.GetRequiredService<Nordstein.Core.Domain.Events.IEntityEventService>(),
             services.GetRequiredService<AmbientDbContext>(),
-            null);
+            null,
+            services.GetRequiredService<IActorContext>());
 #pragma warning restore CS8625
 
         act.Should().Throw<ArgumentNullException>().WithParameterName("clock");
+    }
+
+    [TestMethod]
+    public void Constructor_NullActorContext_Throws()
+    {
+        IServiceProvider services = GetServices();
+
+#pragma warning disable CS8625 // WHY: the guard under test is reachable only with the null the annotations forbid.
+        Action act = () => _ = new TestThingRepository(
+            services.GetRequiredService<IMapper<ITestThing, TestThingEntity>>(),
+            services.GetRequiredService<Func<DbContext>>(),
+            services.GetRequiredService<ITransaction>(),
+            services.GetRequiredService<Nordstein.Core.Domain.Events.IEntityEventService>(),
+            services.GetRequiredService<AmbientDbContext>(),
+            services.GetRequiredService<Nordstein.Core.Common.Time.IClock>(),
+            null);
+#pragma warning restore CS8625
+
+        act.Should().Throw<ArgumentNullException>().WithParameterName("actors");
     }
 
     [TestMethod]
@@ -106,8 +121,7 @@ public sealed class StorageFoundationTests : BaseTest<Module>
         ITestThing added = await repository.AddAsync(NewThing("before"), CancellationToken);
         clock.SetUtcNow(new DateTimeOffset(2031, 3, 4, 5, 6, 7, TimeSpan.Zero));
 
-        var renamed = new TestThing { Id = added.Id, CreatedAt = added.CreatedAt, UpdatedAt = added.UpdatedAt, Name = "after" };
-        await repository.UpdateAsync(renamed, CancellationToken);
+        await repository.UpdateAsync((TestThing)added with { Name = "after" }, CancellationToken);
 
         ITestThing reloaded = await repository.GetAsync(added.Id, CancellationToken);
         reloaded.UpdatedAt.Should().Be(clock.UtcNow);
@@ -120,14 +134,8 @@ public sealed class StorageFoundationTests : BaseTest<Module>
         IRepository<ITestThing> repository = services.GetRequiredService<IRepository<ITestThing>>();
         ITestThing added = await repository.AddAsync(NewThing("v1"), CancellationToken);
 
-        var stale = new TestThing
-        {
-            Id = added.Id,
-            CreatedAt = added.CreatedAt,
-            // A token one second in the past never matches the persisted version.
-            UpdatedAt = added.UpdatedAt.AddSeconds(-1),
-            Name = "v2",
-        };
+        // A row version below the stored one never matches it.
+        ITestThing stale = (TestThing)added with { RowVersion = added.RowVersion - 1, Name = "v2" };
 
         await FluentActions
             .Invoking(() => repository.UpdateAsync(stale, CancellationToken))
@@ -146,16 +154,22 @@ public sealed class StorageFoundationTests : BaseTest<Module>
     }
 
     [TestMethod]
-    public void ModelConvention_MarksUpdatedAtAsAConcurrencyToken()
+    public void ModelConvention_MarksRowVersionAsTheOnlyConcurrencyTokenOfEveryEntity()
     {
         IServiceProvider services = GetServices();
         var context = services.GetRequiredService<TestDbContext>();
 
-        var entityType = context.Model.FindEntityType(typeof(TestThingEntity));
-        Assert.IsNotNull(entityType);
-        var updatedAt = entityType.FindProperty(nameof(Entity.UpdatedAt));
-        Assert.IsNotNull(updatedAt);
-        updatedAt.IsConcurrencyToken.Should().BeTrue();
+        var entityTypes = context.Model.GetEntityTypes()
+            .Where(type => typeof(Entity).IsAssignableFrom(type.ClrType))
+            .ToList();
+
+        entityTypes.Should().NotBeEmpty();
+        foreach (var entityType in entityTypes)
+        {
+            entityType.GetProperties().Where(property => property.IsConcurrencyToken)
+                .Select(property => property.Name)
+                .Should().Equal([nameof(Entity.RowVersion)], "of {0}", entityType.ClrType.Name);
+        }
     }
 
     private static ITestThing NewThing(string name)

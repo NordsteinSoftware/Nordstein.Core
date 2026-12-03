@@ -22,7 +22,7 @@ public sealed class OwnedEntityTests : BaseTest<Module>
     }
 
     private static ITestOwner With(ITestOwner owner, string? note)
-        => new TestOwner { Id = owner.Id, CreatedAt = owner.CreatedAt, UpdatedAt = owner.UpdatedAt, Label = owner.Label, Note = note };
+        => (TestOwner)owner with { Note = note };
 
     [TestMethod]
     public async Task Update_ReplacesAnExistingOwnedValue()

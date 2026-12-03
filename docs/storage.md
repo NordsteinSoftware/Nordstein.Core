@@ -14,16 +14,16 @@ PostgreSQL.
 
 | Type | Role |
 |------|------|
-| `NordsteinDbContext` | Abstract `DbContext` base. Applies every registered `IModelConfiguration` and enforces the `UpdatedAt` optimistic-concurrency-token convention. Each product derives a concrete context from it. |
-| `Entity` | Base record for stored entities: `Id`, `CreatedAt`, `UpdatedAt` + validation (set and ordered; the not-in-the-future check needs a clock and lives on the domain entity). |
+| `NordsteinDbContext` | Abstract `DbContext` base. Applies every registered `IModelConfiguration` and enforces the `RowVersion` optimistic-concurrency-token convention. Each product derives a concrete context from it. |
+| `Entity` | Base record for stored entities: `Id`, `CreatedAt`, `UpdatedAt` + validation (set and ordered; the not-in-the-future check needs a clock and lives on the domain entity), and the three members the repository stamps: `RowVersion`, `CreatedBy`, `UpdatedBy`. |
 | `IEntity`, `IArchivableEntity`, `IEntityAdapter`, `StoredDomainEntityAttribute`, `EntityExtensions` | Stored-entity contracts and the stored↔domain association the discovery reads. |
 | `IMapper<TDomain,TStored>` | Bidirectional map between a domain entity and its stored form. One per entity, product-supplied. |
-| `AbstractRepository<TDomain,TStored>` | Generic CRUD, paging (ordered by `CreatedAt` descending, then `Id` descending — a total order, so offset pages never repeat or skip same-instant rows), upsert, `GetMany`, optimistic concurrency, deferred change notifications, optional caching. |
+| `AbstractRepository<TDomain,TStored>` | Generic CRUD, paging (ordered by `CreatedAt` descending, then `Id` descending — a total order, so offset pages never repeat or skip same-instant rows), upsert, `GetMany`, optimistic concurrency on `RowVersion`, the stamp of every write (`StampUpdate`), deferred change notifications, optional caching. |
 | `ArchivableRepository<TDomain,TStored>` | Adds soft-delete (`ArchiveAsync`/`UnarchiveAsync`), excludes archived rows from list queries, and can refuse hard deletes. |
 | `AmbientDbContext`, `ITransaction` (from Core.Domain) | The ambient-transaction seam: one shared context/connection per logical unit, with post-commit side effects. |
-| `IEntityCache<T>`, `EntityCache<T>`, `EntityCacheVersions<T>`, `CacheableAttribute` | In-memory cache for slow-changing reference data, scope-local with process-wide invalidation. |
+| `IEntityCache<T>`, `EntityCache<T>`, `EntityCacheVersions<T>`, `CacheableAttribute` | In-memory cache for slow-changing reference data, scope-local, with invalidation that reaches every scope of the tenant ([`tenancy.md`](tenancy.md)). |
 | `AbstractEntityConfiguration<T>`, `IModelConfiguration` | The per-entity EF configuration seam applied by `NordsteinDbContext`. |
-| `LikePattern`, `ArchivableQueryExtensions.ExcludeArchived`, `ConcurrencyTokenExtensions` | Query/token helpers. |
+| `LikePattern`, `ArchivableQueryExtensions.ExcludeArchived` | Query helpers. |
 | `IRequestTimingSource`, `RequestTimingOptionsExtensions.AddRequestTimings` | Opt-in command timing into the unit of work's `IRequestTimings` — see [Request timings](#request-timings). |
 | `StorageFoundationModule<TContext>` | Autofac module that wires the seam above and discovers a product assembly's entities, configurations, repositories and caches. |
 
@@ -32,7 +32,7 @@ PostgreSQL.
 ```
         product assembly                         Nordstein.Core.Storage
   ┌────────────────────────────┐         ┌──────────────────────────────────────┐
-  │ StorageDbContext           │──────▶  │ NordsteinDbContext (model + UpdatedAt  │
+  │ StorageDbContext           │──────▶  │ NordsteinDbContext (model + RowVersion │
   │   : NordsteinDbContext     │         │   concurrency-token convention)        │
   │ DbContextOptions<…> (Npgsql│         │                                        │
   │   / in-memory) — product    │        │ StorageFoundationModule<TContext>      │
@@ -89,8 +89,13 @@ builder.Register<DbContextOptions<StorageDbContext>>(ct =>
 `StorageFoundationModule` registers `AmbientDbContext`, `ITransaction`, an ambient-aware
 `Func<DbContext>`, and — per discovered entity — the entity, its `AbstractEntityConfiguration<>` (as
 `IModelConfiguration`), its `AbstractRepository<,>` (as every interface it implements) and, when the
-entity is `[Cacheable]`, its `IEntityCache<>` and singleton `EntityCacheVersions<>`. A product service
+entity is `[Cacheable]`, its `IEntityCache<>` and per-tenant `EntityCacheVersions<>`. A product service
 that needs the concrete context registers its own `Func<StorageDbContext>` the same way.
+
+A deployment that serves several tenants, each with its own database, registers
+`DbContextOptions<TContext>` in each tenant scope instead of in the container
+([`tenancy.md`](tenancy.md)); nothing else in the wiring changes, because contexts and repositories are
+created in the unit of work and read the options there.
 
 **3. Per entity, five product-side pieces** (discovered automatically): a domain interface + entity, a
 stored `… : Entity` record with `[StoredDomainEntity(typeof(IThing))]`, an
@@ -99,15 +104,37 @@ stored `… : Entity` record with `[StoredDomainEntity(typeof(IThing))]`, an
 
 ## Conventions worth knowing
 
-- **`UpdatedAt` from the container's `IClock`.** `AbstractRepository.UpdateAsync` and
-  `ArchivableRepository`'s archive and unarchive stamp `UpdatedAt` from the injected `IClock`, never
-  from the machine clock; a repository constructor takes the clock after `AmbientDbContext`.
-- **Optimistic concurrency on `UpdatedAt`.** `NordsteinDbContext` marks every entity's `UpdatedAt`
-  `DateTimeOffset` as an EF concurrency token, so `UPDATE/DELETE … WHERE UpdatedAt = @original` guards
-  against lost updates. The repository pre-checks in memory and the database enforces it. Because a
-  relational store persists microsecond precision but an in-memory token keeps 100-ns precision,
-  comparisons happen at microsecond granularity (`ConcurrencyTokenExtensions.MatchesConcurrencyToken`) and
-  realignment truncates with `Nordstein.Core.Common.Time.MicrosecondPrecisionExtensions.TruncateToMicroseconds`.
+- **The repository stamps every write**
+  ([ADR 0009](adr/0009-entity-base-row-version-authorship-and-the-actor-seam.md)). A repository constructor takes the container's `IClock` and
+  `IActorContext` ([`actors.md`](actors.md)) after `AmbientDbContext`, and reads both on each write,
+  never the machine clock and never a remembered actor. `Nordstein.Core.Common.Module` registers
+  both; a container without that module registers its own.
+  - An insert (`AddAsync`, `AddRangeAsync`, the insert of `UpsertAsync`) stores `RowVersion` 1 and the
+    current actor as `CreatedBy` and `UpdatedBy`.
+  - Every later write (`UpdateAsync`, the update of `UpsertAsync`, archive, unarchive) stores
+    `RowVersion` + 1, `UpdatedAt` from the clock, the current actor as `UpdatedBy`, and keeps
+    `CreatedBy`.
+  - What the mapper put into the three members is overwritten, so a mapper towards storage leaves them
+    out. A mapper towards the domain passes the stored entity as the `IDomainEntityData`.
+- **Optimistic concurrency on `RowVersion`.** `NordsteinDbContext` marks `RowVersion` as the EF
+  concurrency token of every type that derives from `Entity`, so `UPDATE/DELETE … WHERE RowVersion =
+  @original` guards against lost updates. The repository pre-checks in memory (the caller's version
+  must be the row's) and the database enforces it for the writer that lost a race after that check.
+  `UpdatedAt` is no token: two writes of one instant differ in their version. A model that ignores
+  `RowVersion` is refused when it is built; a keyless type (a view) is never written and may.
+- **A write of your own goes through `StampUpdate`.** A derived repository that changes a tracked row
+  itself computes the new values with `StampUpdate(changed, existing)` before `SetValues`; it sets
+  `UpdatedAt`, `UpdatedBy`, the next `RowVersion` and keeps `CreatedBy`:
+
+  ```csharp
+  ThingEntity existing = await context.Set<ThingEntity>().SingleAsync(e => e.Id == id, cancellationToken);
+  context.Entry(existing).CurrentValues.SetValues(StampUpdate(existing with { State = closed }, existing));
+  await context.SaveChangesAsync(cancellationToken);
+  ```
+
+  A set-based write (`ExecuteUpdateAsync`, SQL) never reaches the repository: it raises `RowVersion` by
+  one and sets `UpdatedBy` and `UpdatedAt` in its own statement, or a writer that read the row before
+  it will overwrite it unnoticed.
 - **Soft delete.** Derive from `ArchivableRepository<,>` and implement `IArchivableEntity`. Archived
   rows are excluded from list/paged queries but still resolve by id, so history keeps loading.
   `ArchiveAsync` calls `LockForArchiveAsync`, then reads the row (a tracked copy is reloaded), then
@@ -115,9 +142,10 @@ stored `… : Entity` record with `[StoredDomainEntity(typeof(IThing))]`, an
   `SELECT 1 … FOR NO KEY UPDATE`) so a concurrent archive of the same row returns `false` before any
   relation clean-up, not after it through the concurrency token.
 - **Reference-data cache.** Mark a slow-changing entity `[Cacheable]`. Entries are per-lifetime-scope
-  (a cached domain object holds the repository it came from), but invalidation is process-wide via the
-  singleton `EntityCacheVersions<>`. Never cache high-volume entities. The cache is bypassed while a
-  transaction is active.
+  (a cached domain object holds the repository it came from), but invalidation reaches every unit of
+  work of the tenant via the per-tenant `EntityCacheVersions<>` ([`tenancy.md`](tenancy.md); where no
+  tenant scope is begun that is the whole process). Never cache high-volume entities. The cache is
+  bypassed while a transaction is active.
 - **The transaction seam.** Repository writes run inside `ITransaction.InvokeAsync`. Nested calls share
   the one ambient context/connection (never promoting to a two-phase transaction), and change
   notifications fire only after the outermost commit. The caller's cancellation token is honored when
@@ -166,5 +194,5 @@ options.UseNpgsql(connectionString).AddRequestTimings();
 
 `Nordstein.Core.Storage.Tests` exercises the foundation against an in-memory `NordsteinDbContext` with
 a self-contained test domain: discovery wiring, CRUD round-trips, the concurrency-token behaviour, the
-model convention, the cache, and the query helpers. The in-memory provider lives in the **test** project
+stamps of a write (`EntityStampTests`), the model convention, the cache, and the query helpers. The in-memory provider lives in the **test** project
 only — the library itself stays provider-neutral.

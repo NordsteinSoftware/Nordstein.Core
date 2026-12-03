@@ -32,7 +32,14 @@ public sealed class DomainContractDefaultsTests
 
     private delegate Measured CreateMeasured(int value);
 
-    private sealed record PlainEntityData(Guid Id, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt) : IDomainEntityData;
+    private sealed record PlainEntityData(Guid Id, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt) : IDomainEntityData
+{
+    public long RowVersion => 1;
+
+    public Guid CreatedBy => Guid.Empty;
+
+    public Guid UpdatedBy => Guid.Empty;
+}
 
     private sealed class Measured
     {

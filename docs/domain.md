@@ -7,8 +7,9 @@ assembly.
 
 ## Domain entities vs domain objects
 
-- **`IDomainEntity`** — a persistent root with identity: `Id`, `CreatedAt`, `UpdatedAt` (all
-  provided by the base — a product never redeclares them). Has a stored counterpart, a mapper,
+- **`IDomainEntity`** — a persistent root with identity: `Id`, `CreatedAt`, `UpdatedAt`,
+  `RowVersion`, `CreatedBy`, `UpdatedBy` (all provided by the base — a product never redeclares
+  them; see [What the base carries](#what-the-base-carries)). Has a stored counterpart, a mapper,
   and a repository on the storage side.
 - **`IDomainObject`** — a value object with no identity. No storage entity of its own; it is
   embedded in or serialized inside a parent's stored representation. Generators implement
@@ -34,12 +35,13 @@ public interface ICustomer : IDomainEntity
 ```
 
 `CreateExisting` takes the same positional parameters as `CreateNew` plus a trailing
-`IDomainEntityData existing` (the persisted `Id`/`CreatedAt`/`UpdatedAt`/`IsArchived`). The
+`IDomainEntityData existing` (the persisted `Id`, timestamps, `RowVersion`, authorship and
+`IsArchived`; the stored entity itself is one, so a mapper passes it straight in). The
 implementing record mirrors the signatures one-to-one and takes its `IRepository<T>` and the
 container's `IClock` as trailing constructor parameters, which the factory delegates fill from DI:
 
 ```csharp
-// New — base ctor assigns a fresh Id and stamps CreatedAt and UpdatedAt from the clock
+// New — base ctor assigns a time-ordered Id and stamps CreatedAt and UpdatedAt from the clock
 public Customer(string name, IAccount account, IRepository<ICustomer> repository, IClock clock)
     : base(repository, clock) { Name = name; Account = account; }
 
@@ -56,6 +58,29 @@ The clock is the one source of "now" for an entity: it stamps the timestamps and
 `DomainEntity.Validate` checks them against it (`Validation.InPast(value, clock.UtcNow)`), never
 against the machine clock. A host that registers its own `IClock` (a demonstration instance whose
 "today" is a fixed date) therefore stays consistent end to end.
+
+### What the base carries
+
+Decision record: [ADR 0009](adr/0009-entity-base-row-version-authorship-and-the-actor-seam.md).
+
+| Member | Set by | Meaning |
+|--------|--------|---------|
+| `Id` | the entity, when it is created | A UUID version 7 whose time part is the clock reading that also gives `CreatedAt`. Ids of later milliseconds sort later, which keeps the inserts of a large table at the end of its primary-key index. Two ids of one millisecond have no defined order. An id shows its creation time and is no secret. Ids stored earlier, of any version, stay valid. |
+| `CreatedAt` | the entity, when it is created | The clock reading of the entity's creation. |
+| `UpdatedAt` | the entity when created; the repository on every later write | When the row was last written. Information: it is not the concurrency token. |
+| `RowVersion` | the repository | `0` while the entity was never stored, `1` after the insert, one more after every write. The optimistic-concurrency token: a write is refused with `OptimisticConcurrencyException` unless it names the version the row has now. |
+| `CreatedBy`, `UpdatedBy` | the repository | The id of the actor ([`actors.md`](actors.md)) of the insert and of the latest write; `Guid.Empty` while the entity was never stored. |
+| `IsArchived` | the repository (`ArchiveAsync`) | Soft delete, for an `IArchivable`. |
+
+Two consequences for the code that uses an entity:
+
+- **A write returns the stored state; go on with that.** `AddAsync`, `UpdateAsync` and `UpsertAsync`
+  return the entity as stored, with its new `RowVersion`. The instance handed in is stale from then
+  on: an instance that was never stored keeps version `0`, and an update from it is refused.
+- **Nobody sets the three members by hand.** What a caller writes into `CreatedBy` or `UpdatedBy` is
+  overwritten, and the `RowVersion` it passes only says which version it read. An entity that
+  implements `IDomainEntityData` without `DomainEntity` declares the three members and its mapper
+  copies them from the stored entity.
 
 `Nordstein.Core.Domain.Module` discovers the delegates and the implementations in the product
 assembly it is handed and registers the factories — **with validation on activation**: Autofac's

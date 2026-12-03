@@ -1,4 +1,6 @@
 using Autofac;
+using Nordstein.Core.Common.Actors;
+using Nordstein.Core.Common.Actors.Internal;
 using Nordstein.Core.Common.Async;
 using Nordstein.Core.Common.Async.Internal;
 using Nordstein.Core.Common.Conversion;
@@ -25,6 +27,7 @@ using Nordstein.Core.Common.Settings;
 using Nordstein.Core.Common.Settings.Internal;
 using Nordstein.Core.Common.Tabular;
 using Nordstein.Core.Common.Tabular.Internal;
+using Nordstein.Core.Common.Tenancy;
 using Nordstein.Core.Common.Text;
 using Nordstein.Core.Common.Text.Internal;
 using Nordstein.Core.Common.Time;
@@ -58,6 +61,11 @@ public class Module : Autofac.Module
         builder.RegisterType<AsyncLock>().As<IAsyncLock>().SingleInstance();
 
         builder.RegisterType<SystemClock>().As<IClock>().SingleInstance();
+
+        // Who acts when nobody is signed in: the system actor. A product with users registers its own
+        // IActorContext per lifetime scope. Registered before this module it keeps the default out;
+        // registered after it, it is the later registration and wins.
+        builder.RegisterType<SystemActorContext>().As<IActorContext>().SingleInstance().IfNotRegistered(typeof(IActorContext));
 
         builder.RegisterType<AppVersion>().As<IAppVersion>().SingleInstance();
 
@@ -114,7 +122,9 @@ public class Module : Autofac.Module
         // One event hub per event type for the container's lifetime; the bounds are defaults unless the host
         // registered its own first.
         builder.RegisterInstance(new EventHubOptions()).IfNotRegistered(typeof(EventHubOptions));
-        builder.RegisterGeneric(typeof(EventHub<>)).As(typeof(IEventHub<>)).SingleInstance();
+        // One hub per event type and tenant: an event of one tenant never reaches a subscriber of
+        // another. One for the container where no tenant scope is begun.
+        builder.RegisterGeneric(typeof(EventHub<>)).As(typeof(IEventHub<>)).InstancePerTenant();
 
         builder.RegisterType<CsvReader>().As<ICsvReader>().SingleInstance();
 

@@ -267,13 +267,7 @@ public sealed class AbstractRepositoryTests : BaseTest<Module>
         inserted.Name.Should().Be("v1");
         (await repository.CountAsync(CancellationToken)).Should().Be(1);
 
-        var updated = new TestThing
-        {
-            Id = inserted.Id,
-            CreatedAt = inserted.CreatedAt,
-            UpdatedAt = inserted.UpdatedAt,
-            Name = "v2",
-        };
+        ITestThing updated = (TestThing)inserted with { Name = "v2" };
         ITestThing upserted = await repository.UpsertAsync(updated, CancellationToken);
 
         upserted.Name.Should().Be("v2");

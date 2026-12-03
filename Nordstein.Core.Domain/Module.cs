@@ -1,6 +1,7 @@
 using System.Reflection;
 using Autofac;
 using Nordstein.Core.Common.DependencyInjection;
+using Nordstein.Core.Common.Tenancy;
 using Nordstein.Core.Domain.Events;
 using Nordstein.Core.Domain.Events.Internal;
 
@@ -49,9 +50,11 @@ public sealed class Module : Autofac.Module
         {
             builder.Properties[FoundationRegisteredKey] = true;
             builder.RegisterModule<Common.Module>();
+            // One per tenant: a change to a record of one tenant is announced to that tenant's
+            // subscribers only. One for the container where no tenant scope is begun.
             builder.RegisterType<EntityEventService>()
                 .As<IEntityEventService>()
-                .SingleInstance();
+                .InstancePerTenant();
         }
 
         if (!builder.Properties.TryGetValue(RegistrationsKey, out object? stored)

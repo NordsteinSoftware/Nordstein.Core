@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using Nordstein.Core.Common.Actors;
 using Nordstein.Core.Common.Time;
 using Nordstein.Core.Domain;
 using Nordstein.Core.Domain.Events;
@@ -56,8 +57,9 @@ internal sealed class RepositoryProbe<TDomainEntity, TStoredEntity> : AbstractRe
         IEntityEventService entityEvents,
         AmbientDbContext ambient,
         IClock clock,
+        IActorContext actors,
         IEntityCache<TDomainEntity>? cache = null)
-        : base(mapper, contextFactory, transaction, entityEvents, ambient, clock, cache)
+        : base(mapper, contextFactory, transaction, entityEvents, ambient, clock, actors, cache)
     {
     }
 

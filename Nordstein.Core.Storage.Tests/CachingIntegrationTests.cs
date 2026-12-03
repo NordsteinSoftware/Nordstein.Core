@@ -141,13 +141,7 @@ public sealed class CachingIntegrationTests : BaseTest<Module>
         await repository.FindAsync(added.Id, CancellationToken); // populate
         cache.TryGet(added.Id).Should().NotBeNull();
 
-        await repository.UpdateAsync(new TestCachedThing
-        {
-            Id = added.Id,
-            CreatedAt = added.CreatedAt,
-            UpdatedAt = added.UpdatedAt,
-            Name = "v2",
-        }, CancellationToken);
+        await repository.UpdateAsync((TestCachedThing)added with { Name = "v2" }, CancellationToken);
 
         cache.TryGet(added.Id).Should().BeNull();
     }

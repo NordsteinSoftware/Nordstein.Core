@@ -1,9 +1,10 @@
 # Events
 
 `Nordstein.Core.Common.Events` is an in-process publish and subscribe hub with a bounded replay history:
-`IEventHub<TEvent>`, one singleton per event type, registered as an open generic in
-`Nordstein.Core.Common.Module`. It knows no transport (a product puts Server-Sent Events, a WebSocket or a
-background consumer on top) and nothing about who subscribes.
+`IEventHub<TEvent>`, one per event type and tenant ([`tenancy.md`](tenancy.md): one for the container
+where no tenant scope is begun), registered as an open generic in `Nordstein.Core.Common.Module`. It
+knows no transport (a product puts Server-Sent Events, a WebSocket or a background consumer on top) and
+nothing about who subscribes.
 
 ## The one rule this area lives by
 
@@ -61,8 +62,9 @@ subscription carry on. A filter that throws during the replay of `Subscribe` pro
 
 - Dispose a subscription to leave; its `Events` completes normally. Disposing twice is harmless. A
   subscription that is never disposed stays until it overflows.
-- Disposing the container disposes the hub: every subscription completes normally, later `Publish` calls
-  do nothing (a publisher racing shutdown never fails) and `Subscribe` throws `ObjectDisposedException`.
+- Disposing the container, or the tenant scope a hub belongs to, disposes the hub: every subscription
+  completes normally, later `Publish` calls do nothing (a publisher racing shutdown never fails) and
+  `Subscribe` throws `ObjectDisposedException`.
 - A cancelled read throws `OperationCanceledException` and leaves the subscription intact.
 - Events are shared by reference with every subscriber and kept in the history: make them immutable, and
   put in them only what every accepted subscriber may see.
