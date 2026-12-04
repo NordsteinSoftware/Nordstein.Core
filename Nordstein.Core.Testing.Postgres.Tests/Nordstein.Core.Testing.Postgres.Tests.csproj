@@ -12,7 +12,7 @@
         </PackageReference>
         <PackageReference Include="MSTest" Version="4.5.3" />
         <!-- The driver the tests read the server with. The harness itself references none. -->
-        <PackageReference Include="Npgsql" Version="10.0.3" />
+        <PackageReference Include="Npgsql" Version="10.0.4" />
     </ItemGroup>
 
     <ItemGroup>
