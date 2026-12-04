@@ -13,7 +13,7 @@
         <PackageReference Include="MSTest" Version="4.5.3" />
         <!-- The provider the package under test is written for. A test dependency only: the shipped
              package sends plain SQL over ADO.NET and references no driver. -->
-        <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.3" />
+        <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.4" />
     </ItemGroup>
 
     <ItemGroup>

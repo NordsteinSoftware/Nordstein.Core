@@ -18,7 +18,7 @@
         <!-- The one provider dependency of this opt-in package (docs/adr/0007): it starts the
              container. Statements on whole databases run through psql inside the container, so
              the harness needs no database driver of its own. -->
-        <PackageReference Include="Testcontainers.PostgreSql" Version="4.16.0" />
+        <PackageReference Include="Testcontainers.PostgreSql" Version="4.17.0" />
     </ItemGroup>
 
     <ItemGroup>

@@ -17,7 +17,7 @@
         <!-- Builds the relational model and the create script of a model, without a server: the
              in-memory provider runs no relational validation and knows no schema. Test project
              only, as in Nordstein.Core.Search.Postgres.Tests (ADR 0007 decision 6). -->
-        <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.3" />
+        <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.4" />
     </ItemGroup>
 
     <ItemGroup>
