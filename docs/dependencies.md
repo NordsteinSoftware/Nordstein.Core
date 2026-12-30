@@ -46,6 +46,12 @@ not taken.
 - **Cooldown:** a version is proposed 7 days after its release at the earliest (`cooldown`,
   `default-days: 7`), so a broken or compromised release is usually withdrawn before it reaches
   Core. Security updates are not delayed.
+- **Security pin:** when a parent requires a transitive package version with a known
+  vulnerability (restore fails with `NU1901`–`NU1904`, warnings are errors) and no parent release
+  fixes it, the project that brings the parent references the patched version directly. A
+  comment on the reference names the parent, the advisory and when the pin can go. It adds no
+  package to the graph, so it is judged with its parent, not as a new dependency. Today:
+  `Microsoft.Bcl.Cryptography` in `Nordstein.Core.Licensing` (GHSA-jhxf-6qff-p2jg).
 - A rejected update is an `ignore:` entry in `dependabot.yml` stating why and what must happen before
   it can go, never an `@dependabot ignore` comment (which does not stick on a grouped pull request).
 - `tools/tests/test_dependency_policy.py` fails when an ecosystem has no 7-day cooldown.
