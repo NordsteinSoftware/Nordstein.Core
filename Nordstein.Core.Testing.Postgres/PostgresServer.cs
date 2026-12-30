@@ -16,8 +16,10 @@ namespace Nordstein.Core.Testing.Postgres;
 /// <remarks>
 /// <para>
 /// Startup runs once, on <see cref="PostgresServerOptions.StartTimeout"/>, never on a caller's
-/// token: a cancelled first caller never fails a later one. A failed start is cached and reaches
-/// every caller: as an inconclusive (skipped) test, or as a failure when the options'
+/// token: a cancelled first caller never fails a later one. When the host port Docker picked was
+/// taken in the meantime, a fresh container is started, at most three in all within that timeout.
+/// Any other failed start, and the third collision, is cached and reaches every caller: as an
+/// inconclusive (skipped) test, or as a failure when the options'
 /// <see cref="PostgresServerOptions.RequireVariable"/> is <c>1</c>.
 /// </para>
 /// <para>
@@ -33,6 +35,7 @@ public sealed class PostgresServer : IAsyncDisposable
     private readonly PostgresServerOptions options;
     private readonly Uri? dockerEndpoint;
     private readonly Func<string, string?> readVariable;
+    private readonly Func<PostgreSqlContainer, CancellationToken, Task> startContainer;
     private readonly Lazy<Task<PostgreSqlContainer>> container;
     private readonly ConcurrentDictionary<string, Lazy<Task>> templates = new(StringComparer.Ordinal);
 
@@ -48,13 +51,24 @@ public sealed class PostgresServer : IAsyncDisposable
     }
 
     internal PostgresServer(PostgresServerOptions options, Uri? dockerEndpoint, Func<string, string?> readVariable)
+        : this(options, dockerEndpoint, readVariable, (server, cancellationToken) => server.StartAsync(cancellationToken))
+    {
+    }
+
+    internal PostgresServer(
+        PostgresServerOptions options,
+        Uri? dockerEndpoint,
+        Func<string, string?> readVariable,
+        Func<PostgreSqlContainer, CancellationToken, Task> startContainer)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(readVariable);
+        ArgumentNullException.ThrowIfNull(startContainer);
         options.Validate();
         this.options = options;
         this.dockerEndpoint = dockerEndpoint;
         this.readVariable = readVariable;
+        this.startContainer = startContainer;
 
         // Task.Run: the first caller's thread runs none of the startup, so its cancellation or a
         // synchronous Build() failure cannot leak into the shared task.
@@ -191,10 +205,8 @@ public sealed class PostgresServer : IAsyncDisposable
             }
 
             // Testcontainers pings the Docker endpoint while building, so a missing runtime throws
-            // here: Build() is inside the try on purpose.
-            PostgreSqlContainer server = builder.Build();
-            await server.StartAsync(timeout.Token).ConfigureAwait(false);
-            return server;
+            // here: Build() runs inside the try on purpose.
+            return await ContainerStart.StartAsync(builder.Build, startContainer, timeout.Token).ConfigureAwait(false);
         }
         catch (Exception exception)
         {

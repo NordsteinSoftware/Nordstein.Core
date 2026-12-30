@@ -1,6 +1,9 @@
+using System.Collections.Concurrent;
 using AwesomeAssertions;
+using Docker.DotNet;
 using Nordstein.Core.Testing.Postgres.Tests.Internal;
 using Npgsql;
+using Testcontainers.PostgreSql;
 
 namespace Nordstein.Core.Testing.Postgres.Tests;
 
@@ -146,6 +149,54 @@ public sealed class PostgresServerTests
     }
 
     [TestMethod]
+    public async Task ServerStart_PortTakenOnce_StartsAFreshContainer()
+    {
+        var attempted = new ConcurrentQueue<PostgreSqlContainer>();
+        await using var server = new PostgresServer(
+            SharedPostgres.Options,
+            null,
+            Environment.GetEnvironmentVariable,
+            (container, cancellationToken) =>
+            {
+                attempted.Enqueue(container);
+                return attempted.Count == 1 ? Task.FromException(DockerErrors.PortTaken()) : container.StartAsync(cancellationToken);
+            });
+
+        await using PostgresDatabase database = await server.CreateDatabaseAsync(CancellationToken);
+
+        (await ScalarAsync(database.ConnectionString, "SELECT 1")).Should().Be(1);
+        attempted.Should().HaveCount(2).And.OnlyHaveUniqueItems();
+    }
+
+    [TestMethod]
+    public async Task ServerStart_PortTakenEveryTime_FailsEveryCallerWithTheCause()
+    {
+        int attempts = 0;
+        await using var server = new PostgresServer(
+            SharedPostgres.Options,
+            null,
+            _ => "1",
+            (_, _) =>
+            {
+                Interlocked.Increment(ref attempts);
+                return Task.FromException(DockerErrors.PortTaken());
+            });
+
+        // Skips this test without a container runtime; the server under test would fail instead.
+        await using PostgresDatabase runtimeProbe = await SharedPostgres.Server.CreateDatabaseAsync(CancellationToken);
+
+        Func<Task> act = () => server.CreateDatabaseAsync(CancellationToken);
+
+        for (int caller = 0; caller < 2; caller++)
+        {
+            (await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("The shared PostgreSQL server could not be started."))
+                .WithInnerException<DockerApiException>().WithMessage("*address already in use*");
+        }
+
+        attempts.Should().Be(3);
+    }
+
+    [TestMethod]
     public async Task ServerStart_NoRuntimeAndNotRequired_EndsInconclusive()
     {
         await using PostgresServer server = Unreachable(_ => null);
@@ -214,10 +265,13 @@ public sealed class PostgresServerTests
     {
         Action missing = () => _ = new PostgresServer(Missing.Reference<PostgresServerOptions>());
         Action reader = () => _ = new PostgresServer(SharedPostgres.Options, null, Missing.Reference<Func<string, string?>>());
+        Action start = () => _ = new PostgresServer(
+            SharedPostgres.Options, null, _ => null, Missing.Reference<Func<PostgreSqlContainer, CancellationToken, Task>>());
         Action invalid = () => _ = new PostgresServer(SharedPostgres.Options with { Image = " " });
 
         missing.Should().Throw<ArgumentNullException>();
         reader.Should().Throw<ArgumentNullException>();
+        start.Should().Throw<ArgumentNullException>();
         invalid.Should().Throw<InvalidOperationException>();
     }
 
