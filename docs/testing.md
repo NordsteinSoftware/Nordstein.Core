@@ -296,6 +296,9 @@ implements the opt-in exception above for PostgreSQL, condition by condition:
 
 - `PostgresServer` starts one container lazily, on its own `StartTimeout` and never on a caller's
   token. The port binds to `127.0.0.1` and the password is random per start.
+- When the host port Docker picked is taken before it is bound ("address already in use", a race
+  of rootless Docker), `PostgresServer` starts a fresh container, at most three in all. This also
+  covers the Testcontainers helper container. Any other start error is not retried.
 - `CreateDatabaseAsync` creates a database named `test_<guid>` for one test; disposing the
   returned `PostgresDatabase` drops it with `WITH (FORCE)`, also after a failed test when the
   test holds it in an `await using`.
